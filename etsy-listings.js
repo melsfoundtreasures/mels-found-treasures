@@ -166,6 +166,7 @@
 
   function show(current) {
     listing = current;
+    const photoButton=panel.querySelector("[data-upload-photos]");if(photoButton)photoButton.hidden=current?.state!=="draft";
     const createButton=panel.querySelector("[data-create-draft]");if(createButton)createButton.hidden=Boolean(current);
     field("link").hidden = Boolean(current);
     field("manage").hidden = !current;
@@ -206,13 +207,48 @@
   }
 
   const createBox=document.createElement("div");
-  createBox.innerHTML='<button type="button" class="secondary" data-create-options>Load Etsy categories and profiles</button> <button type="button" data-create-draft>Save Etsy Draft</button><p data-create-status role="status"></p>';
+  createBox.innerHTML='<button type="button" class="secondary" data-create-options>Load Etsy categories and profiles</button> <button type="button" data-create-draft>Save Etsy Draft</button> <button type="button" class="secondary" data-upload-photos hidden>Upload inventory photos to Etsy</button><p data-create-status role="status"></p>';
   panel.prepend(createBox);
   // Keep creation controls inside the Etsy tab when the marketplace panel is moved.
   const createStatus=createBox.querySelector("[data-create-status]");
   const val=name=>form.elements["etsy"+name]?.value||"";
   const optionsButton=createBox.querySelector("[data-create-options]");
   const draftButton=createBox.querySelector("[data-create-draft]");
+  const photoButton=createBox.querySelector("[data-upload-photos]");
+  async function uploadInventoryPhotos(id,currentVersion){
+    const item=data.items.find(i=>i.id===id);
+    if(!item)throw Error("Inventory item not found.");
+    const stored=item.storagePhotos||[];
+    const sources=stored.length?await Promise.all(stored.map(async photo=>{
+      const signed=await request("/storage/v1/object/sign/"+PHOTO_BUCKET+"/"+photo.storage_path,{method:"POST",body:JSON.stringify({expiresIn:600})});
+      return signedPhotoUrl(signed.signedURL||signed.signedUrl);
+    })): [...new Set([...(item.photos||[]),item.photo].filter(Boolean))];
+    let uploaded=0,failed=[];
+    for(const source of sources.slice(0,20)){
+      if(currentVersion!==version)return;
+      createStatus.textContent="Uploading photo "+(uploaded+failed.length+1)+" of "+Math.min(sources.length,20)+"…";
+      try{
+        let image=source;
+        if(!/^data:image\/(jpeg|png|webp);base64,/.test(source)){
+          const url=new URL(source);
+          if(url.protocol!=="https:"||![new URL(SB_URL).hostname,"images.vendoo.co"].includes(url.hostname))throw Error("Unsupported photo host");
+          const response=await fetch(url.href,{credentials:"omit",signal:AbortSignal.timeout(20000)});
+          if(!response.ok)throw Error("Photo download failed");
+          const blob=await response.blob();
+          if(blob.size>9000000)throw Error("Photo exceeds 9 MB");
+          image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
+        }
+        await requestEtsyListing({action:"listing-upload-photo",inventoryId:id,image,rank:uploaded+1});uploaded++;
+      }catch(e){failed.push(String(e.message||e));}
+    }
+    createStatus.textContent=uploaded+" photo(s) uploaded to Etsy."+(failed.length?" "+failed.length+" failed: "+failed[0]:"")+(sources.length?" Review the draft before publishing.":" No inventory photos found.");
+  }
+  photoButton.onclick=async()=>{
+    if(!itemId||listing?.state!=="draft")return;
+    if(!confirm("Upload inventory photos to this Etsy draft? Existing Etsy photos may be duplicated."))return;
+    photoButton.disabled=true;
+    try{await uploadInventoryPhotos(itemId,version);}catch(e){createStatus.textContent=e.message;}finally{photoButton.disabled=false;}
+  };
   let shippingRequest;
   async function loadShippingProfiles(){
     const select=form.elements.etsyShippingProfile;
@@ -342,14 +378,7 @@
       const result=await requestEtsyListing({action:"listing-create-draft",inventoryId:id,draft});
       if(currentVersion!==version)return;
       show(result.listing);createStatus.textContent="Etsy draft created. Uploading available inventory photos…";
-      const item=data.items.find(i=>i.id===id);const photos=item.photos?.length?item.photos:[item.photo].filter(Boolean);
-      let uploaded=0;
-      for(const source of photos.slice(0,20)){
-        if(currentVersion!==version)return;
-        if(typeof source!=="string"||!source.startsWith("data:image/"))continue;
-        await requestEtsyListing({action:"listing-upload-photo",inventoryId:id,image:source,rank:uploaded+1});uploaded++;
-      }
-      createStatus.textContent="Etsy draft saved. "+uploaded+" photo(s) uploaded. Review before publishing.";
+      await uploadInventoryPhotos(id,currentVersion);
     }catch(e){createStatus.textContent=e.message+" Check Etsy Shop Manager before retrying.";}finally{draftButton.disabled=false;}
   };
   field("refresh").onclick = () => run("listing-view");
