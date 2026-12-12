@@ -284,20 +284,39 @@
         for(const row of rows||[]){const o=document.createElement("option");o.value=String(row[id]);o.label=label(row);list.append(o);}
         input.setAttribute("list",list.id);input.after(list);
       };
-      const nodes=[];const walk=(rows,prefix="")=>{for(const row of rows||[]){const path=prefix+row.name;nodes.push({...row,path});walk(row.children,path+" > ");}};walk(result.taxonomy);
-      categoryRows=nodes;
-      const category=form.elements.etsyCategory;
-      const saved=category.value;
-      category.replaceChildren(new Option("Choose Etsy category",""));
+      const nodes=[];
+      const walk=(rows,chain=[],prefix="")=>{for(const row of rows||[]){const path=prefix+row.name;const ids=[...chain,String(row.id)];nodes.push({...row,path,ids});walk(row.children,ids,path+" > ");}};
+      walk(result.taxonomy);categoryRows=nodes;
+      const category=form.elements.etsyCategory,saved=category.value;
+      category.replaceChildren(new Option("Choose category",""));
       for(const row of nodes)category.append(new Option(row.path,String(row.id)));
-      const match=nodes.find(row=>String(row.id)===saved||row.path===saved);
-      if(match)category.value=String(match.id);
+      category.value=nodes.find(row=>String(row.id)===saved||row.path===saved)?.id||"";
+      category.style.display="none";
+      document.getElementById("etsyCategoryLevels")?.remove();
+      const levels=document.createElement("div");levels.id="etsyCategoryLevels";category.after(levels);
+      function renderLevels(){
+        levels.replaceChildren();
+        const ids=nodes.find(row=>String(row.id)===category.value)?.ids||[];
+        let rows=result.taxonomy||[];
+        for(let depth=0;rows.length;depth++){
+          const select=document.createElement("select");
+          select.append(new Option(depth?"Choose subcategory":"Choose main category",""));
+          for(const row of rows)select.append(new Option(row.name,String(row.id)));
+          select.value=ids[depth]||"";
+          select.onchange=()=>{category.value=select.value||ids[depth-1]||"";renderLevels();};
+          levels.append(select);
+          const chosen=rows.find(row=>String(row.id)===select.value);
+          if(!chosen)break;
+          rows=chosen.children||[];
+        }
+      }
+      renderLevels();category.onchange=renderLevels;
       await loadShippingProfiles();
       await loadPolicyOptions();
       createStatus.textContent="Choose your saved Etsy profiles and select a category.";
     }catch(e){createStatus.textContent=e.message;}finally{optionsButton.disabled=false;}
   };
-  document.addEventListener("etsy-form-selected",()=>{if(!categoryRows.length&&!optionsButton.disabled)void optionsButton.onclick();});
+  document.addEventListener("etsy-form-selected",()=>{if(!categoryRows.length&&!optionsButton.disabled)void optionsButton.onclick();else form.elements.etsyCategory?.onchange?.();});
   document.addEventListener("etsy-form-selected",()=>{if(!categoryRows.length&&!optionsButton.disabled)void optionsButton.onclick();});
   draftButton.onclick=async()=>{
     if(!itemId||!data.items.some(i=>i.id===itemId)){createStatus.textContent="Save Item first, then reopen it.";return;}
