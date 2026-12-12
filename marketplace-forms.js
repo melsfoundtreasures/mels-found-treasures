@@ -69,7 +69,7 @@
         etsyField('Materials','Materials (comma separated)');
         etsyField('ListingType','Listing type','select',['Physical Item','Digital Item']);
         const qty=etsyField('Quantity','Quantity','number');qty.input.min='1';qty.input.step='1';
-        section('Category');const oldCategory=form.elements.etsyCategory;const categorySelect=document.createElement('select');categorySelect.name='etsyCategory';categorySelect.append(new Option('Choose Etsy category',''));oldCategory.replaceWith(categorySelect);fields.append(category);category.classList.add('marketplace-wide');
+        section('Category');const oldCategory=category.querySelector('[name="etsyCategory"]');const categorySelect=document.createElement('select');categorySelect.name='etsyCategory';categorySelect.append(new Option('Choose Etsy category',''));oldCategory.replaceWith(categorySelect);fields.append(category);category.classList.add('marketplace-wide');
         const optional=document.createElement('details');optional.className='marketplace-wide';const summary=document.createElement('summary');summary.textContent='Show optional fields';optional.append(summary);
         for(const [name,caption] of [['Color','Color'],['Style','Style'],['Occasion','Occasion'],['OtherSpecifics','Other category specifics']])optional.append(etsyField(name,caption).label);
         fields.append(optional);
