@@ -303,7 +303,7 @@
           select.append(new Option(depth?"Choose subcategory":"Choose main category",""));
           for(const row of rows)select.append(new Option(row.name,String(row.id)));
           select.value=ids[depth]||"";
-          select.onchange=()=>{category.value=select.value||ids[depth-1]||"";renderLevels();};
+          select.onchange=()=>{category.value=select.value||ids[depth-1]||"";category.dispatchEvent(new Event("change",{bubbles:true}));};
           levels.append(select);
           const chosen=rows.find(row=>String(row.id)===select.value);
           if(!chosen)break;
