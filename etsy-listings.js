@@ -212,6 +212,31 @@
   const val=name=>form.elements["etsy"+name]?.value||"";
   const optionsButton=createBox.querySelector("[data-create-options]");
   const draftButton=createBox.querySelector("[data-create-draft]");
+  let shippingRequest;
+  async function loadShippingProfiles(){
+    const select=form.elements.etsyShippingProfile;
+    if(!select||select.tagName!=="SELECT")return;
+    if(shippingRequest)return shippingRequest;
+    let hint=document.getElementById("etsyShippingProfileStatus");
+    if(!hint){hint=document.createElement("small");hint.id="etsyShippingProfileStatus";hint.setAttribute("role","status");select.after(hint);}
+    hint.textContent="Loading your Etsy shipping profiles…";
+    shippingRequest=(async()=>{
+      try{
+        const result=await requestEtsyListing({action:"listing-shipping-profiles"});
+        const saved=select.value;
+        const rows=result.shipping||[];
+        select.replaceChildren(new Option("Choose shipping profile",""));
+        for(const row of rows.sort((a,b)=>a.title.localeCompare(b.title)))select.append(new Option(row.title,String(row.shipping_profile_id)));
+        const match=rows.find(row=>String(row.shipping_profile_id)===saved)||rows.find(row=>row.title===saved);
+        if(match)select.value=String(match.shipping_profile_id);
+        else if(saved){const old=new Option("Unavailable profile: "+saved,saved);old.disabled=true;select.append(old);select.value=saved;}
+        hint.textContent=rows.length?rows.length+" shipping profiles loaded from Etsy.":"No shipping profiles found in your Etsy shop.";
+      }catch(e){hint.textContent=e.message+" Reopen the Etsy tab to retry.";}
+      finally{shippingRequest=null;}
+    })();
+    return shippingRequest;
+  }
+  document.addEventListener("etsy-form-selected",()=>{void loadShippingProfiles();});
   optionsButton.onclick=async()=>{
     optionsButton.disabled=true;
     try{
@@ -224,10 +249,10 @@
       };
       const nodes=[];const walk=(rows,prefix="")=>{for(const row of rows||[]){const path=prefix+row.name;nodes.push({...row,path});walk(row.children,path+" > ");}};walk(result.taxonomy);
       choices("Category",nodes,"id",r=>r.path);
-      choices("ShippingProfile",result.shipping,"shipping_profile_id",r=>r.title);
+      await loadShippingProfiles();
       choices("ReturnPolicy",result.returns,"return_policy_id",r=>r.accepts_returns?"Accepts returns ("+r.return_deadline+" days)":"No returns");
       choices("ProcessingProfile",result.processing,"readiness_state_id",r=>r.readiness_state||r.name||"Processing profile");
-      createStatus.textContent="Select category and profile IDs from the suggestions.";
+      createStatus.textContent="Choose a shipping profile by name and select the remaining category and profile IDs.";
     }catch(e){createStatus.textContent=e.message;}finally{optionsButton.disabled=false;}
   };
   draftButton.onclick=async()=>{
@@ -240,7 +265,7 @@
       const year=val("WhenMade");const years={"Made to order":"made_to_order","2020s":"2020_2026","2010s":"2010_2019","2000s":"2000_2009","1990s (Vintage)":"1990s","1980s (Vintage)":"1980s","1970s (Vintage)":"1970s","1960s (Vintage)":"1960s","1950s (Vintage)":"1950s","1940s (Vintage)":"1940s","1930s (Vintage)":"1930s","1920s (Vintage)":"1920s","Before 1920":"before_1920"};
       const draft={title:val("Title"),description:val("Description"),price:val("Price"),quantity:val("Quantity"),who_made:made,when_made:years[year],taxonomy_id:val("Category"),shipping_profile_id:val("ShippingProfile"),return_policy_id:val("ReturnPolicy"),readiness_state_id:val("ProcessingProfile"),type:val("ListingType")==="Physical Item"?"physical":"download",is_supply:String(val("WhatIs")==="A supply or tool to make things"),should_auto_renew:String(val("Renewal")==="Automatic"),tags:val("DraftTags"),materials:val("Materials"),is_personalizable:String(val("Personalization")==="On"),personalization_instructions:val("PersonalizationInstructions"),item_length:val("LengthIn"),item_width:val("WidthIn"),item_height:val("HeightIn"),item_dimensions_unit:"in"};
       const weight=Number(val("WeightLb"))*16+Number(val("WeightOz"));if(weight>0){draft.item_weight=String(weight);draft.item_weight_unit="oz";}
-      if(!made||!years[year]||!val("WhatIs")||!/^\d+$/.test(draft.taxonomy_id)||!/^\d+$/.test(draft.shipping_profile_id))throw Error("Complete item details and select numeric category and shipping profile IDs.");
+      if(!made||!years[year]||!val("WhatIs")||!/^\d+$/.test(draft.taxonomy_id)||!/^\d+$/.test(draft.shipping_profile_id)||form.elements.etsyShippingProfile.selectedOptions?.[0]?.disabled)throw Error("Complete item details and select numeric category and shipping profile IDs.");
       const result=await requestEtsyListing({action:"listing-create-draft",inventoryId:id,draft});
       if(currentVersion!==version)return;
       show(result.listing);createStatus.textContent="Etsy draft created. Uploading available inventory photos…";
