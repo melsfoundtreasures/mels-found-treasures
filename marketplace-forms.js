@@ -50,6 +50,36 @@
       if(key==='etsy'){
         const labelNode=document.createElement('label');labelNode.textContent='Draft tags (comma separated)';
         const input=document.createElement('input');input.name='etsyDraftTags';input.maxLength=400;labelNode.append(input);panel.append(labelNode);
+        const section=(title)=>{const h=document.createElement('h4');h.textContent=title;h.className='marketplace-wide';fields.append(h);};
+        const etsyField=(name,caption,type='text',options=[])=>{
+          const label=document.createElement('label');label.textContent=caption;
+          const input=document.createElement(type==='select'?'select':type==='textarea'?'textarea':'input');input.name='etsy'+name;
+          if(type==='select'){for(const value of ['',...options]){const o=document.createElement('option');o.value=value;o.textContent=value||'Choose an option';input.append(o);}}
+          else if(type==='textarea'){input.rows=3;input.maxLength=2000;}
+          else{input.type=type;if(type==='number'){input.min='0';input.step='0.01';}else input.maxLength=400;}
+          label.append(input);fields.append(label);return {label,input};
+        };
+        const price=fields.querySelector('[name="etsyPrice"]').closest('label'),category=fields.querySelector('[name="etsyCategory"]').closest('label');
+        section('Item details');
+        etsyField('WhoMade','Who made it?','select',['I did','A member of my shop','Another company or person']);
+        etsyField('WhatIs','What is it?','select',['A finished product','A supply or tool to make things']);
+        etsyField('WhenMade','When was it made?','select',['Made to order','2020s','2010s','2000s','1990s (Vintage)','1980s (Vintage)','1970s (Vintage)','1960s (Vintage)','1950s (Vintage)','1940s (Vintage)','1930s (Vintage)','1920s (Vintage)','Before 1920']);
+        fields.append(labelNode);labelNode.classList.add('marketplace-wide');
+        etsyField('Materials','Materials (comma separated)');
+        etsyField('ListingType','Listing type','select',['Physical Item','Digital Item']);
+        const qty=etsyField('Quantity','Quantity','number');qty.input.min='1';qty.input.step='1';
+        section('Category');fields.append(category);category.classList.add('marketplace-wide');
+        const optional=document.createElement('details');optional.className='marketplace-wide';const summary=document.createElement('summary');summary.textContent='Show optional fields';optional.append(summary);
+        for(const [name,caption] of [['Color','Color'],['Style','Style'],['Occasion','Occasion'],['OtherSpecifics','Other category specifics']])optional.append(etsyField(name,caption).label);
+        fields.append(optional);
+        section('Shipping');etsyField('ShippingProfile','Shipping profile');etsyField('ProcessingProfile','Processing profile');
+        for(const [name,caption] of [['WeightLb','Package weight (lb)'],['WeightOz','Package weight (oz)'],['LengthIn','Length (in)'],['WidthIn','Width (in)'],['HeightIn','Height (in)']]){const f=etsyField(name,caption,'number');if(name==='WeightOz')f.input.max='15.99';}
+        section('Returns & exchanges');etsyField('ReturnPolicy','Return and exchange policy');
+        section('Pricing & renewal policy');fields.append(price);
+        etsyField('Renewal','Renewal options','select',['Automatic','Manual']);etsyField('ListingState','Desired listing state','select',['Draft','Live Listing']);
+        section('Personalization');const personal=etsyField('Personalization','Personalization','select',['Off','On']);const instructions=etsyField('PersonalizationInstructions','Personalization instructions','textarea');instructions.label.classList.add('marketplace-wide');
+        personal.input.onchange=()=>{instructions.label.hidden=personal.input.value!=='On';};panel.refreshEtsyPersonalization=personal.input.onchange;
+        const hint=document.createElement('p');hint.className='marketplace-form-note marketplace-wide';hint.textContent='These fields are saved as a local Etsy draft. Confirm vintage eligibility, category attributes and account profiles in Etsy before publishing.';fields.append(hint);
         if(etsy)panel.append(etsy);
       }
       if(key==='facebook' && facebook){
@@ -204,7 +234,12 @@
       const input=form.elements[key+suffix];if(input)input.value=reset?fallback:listingDraftValue(item,key,suffix,draftFlags);
     }
     if(reset){for(const suffix of ['Title','Description','Price','Category'])draftFlags[key+suffix]=false;storeFlags();}
-    if(!reset && key==='etsy')form.elements.etsyDraftTags.value=item.etsyDraftTags||'';
+    if(!reset && key==='etsy'){
+      form.elements.etsyDraftTags.value=item.etsyDraftTags||'';
+      const defaults={WhoMade:'',WhatIs:'',WhenMade:'',Materials:'',ListingType:'Physical Item',Quantity:Math.max(1,Number(item.quantityRemaining??1)),Color:'',Style:'',Occasion:'',OtherSpecifics:'',ShippingProfile:'',ProcessingProfile:'',WeightLb:listingSharedValue(item,'WeightLb'),WeightOz:listingSharedValue(item,'WeightOz'),LengthIn:listingSharedValue(item,'LengthIn'),WidthIn:listingSharedValue(item,'WidthIn'),HeightIn:listingSharedValue(item,'HeightIn'),ReturnPolicy:'',Renewal:'',ListingState:'Draft',Personalization:'Off',PersonalizationInstructions:''};
+      for(const [name,fallback] of Object.entries(defaults)){const input=form.elements['etsy'+name];const value=item['etsy'+name]??fallback;if(input.tagName==='SELECT'&&value&&![...input.options].some(o=>o.value===String(value))){const o=document.createElement('option');o.value=value;o.textContent=value;input.append(o);}input.value=value;}
+      panels.etsy.refreshEtsyPersonalization();
+    }
     if(!reset && key==='ebay')form.elements.ebayDraftUrl.value=item.ebayDraftUrl||item.ebayListingUrl||'';
     if(key==='ebay'){
       if(!reset)for(const [name,fallback] of [['Brand',item.brand||''],['Color',item.color||''],['Sku',item.sku||''],['Quantity',Math.max(1,Number(item.quantityRemaining??1))],['ExcludeSku','false'],['Type',''],['ConditionDescription',''],['Model',''],['Material',''],['Mpn',''],['Upc',''],['OtherSpecifics',''],['ShippingPolicy',''],['PaymentPolicy',''],['ReturnPolicy',''],['ShippingPolicyDetails',''],['PaymentPolicyDetails',''],['ReturnPolicyDetails',''],['Country','United States'],['LocationDescription',''],['ShippingZip',''],['WeightLb',''],['WeightOz',''],['LengthIn',''],['WidthIn',''],['HeightIn',''],['PricingFormat','Fixed Price'],['StartingBid','']])
