@@ -73,9 +73,9 @@
         const optional=document.createElement('details');optional.className='marketplace-wide';const summary=document.createElement('summary');summary.textContent='Show optional fields';optional.append(summary);
         for(const [name,caption] of [['Color','Color'],['Style','Style'],['Occasion','Occasion'],['OtherSpecifics','Other category specifics']])optional.append(etsyField(name,caption).label);
         fields.append(optional);
-        section('Shipping');etsyField('ShippingProfile','Shipping profile','select');etsyField('ProcessingProfile','Processing profile');
+        section('Shipping');etsyField('ShippingProfile','Shipping profile','select');etsyField('ProcessingProfile','Processing profile','select');
         for(const [name,caption] of [['WeightLb','Package weight (lb)'],['WeightOz','Package weight (oz)'],['LengthIn','Length (in)'],['WidthIn','Width (in)'],['HeightIn','Height (in)']]){const f=etsyField(name,caption,'number');if(name==='WeightOz')f.input.max='15.99';}
-        section('Returns & exchanges');etsyField('ReturnPolicy','Return and exchange policy');
+        section('Returns & exchanges');etsyField('ReturnPolicy','Return and exchange policy','select');
         section('Pricing & renewal policy');fields.append(price);
         etsyField('Renewal','Renewal options','select',['Automatic','Manual']);etsyField('ListingState','Desired listing state','select',['Draft','Live Listing']);
         section('Personalization');const personal=etsyField('Personalization','Personalization','select',['Off','On']);const instructions=etsyField('PersonalizationInstructions','Personalization instructions','textarea');instructions.label.classList.add('marketplace-wide');
