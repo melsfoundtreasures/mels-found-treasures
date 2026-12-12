@@ -14,6 +14,7 @@
     </div>
     <div data-etsy="manage" hidden>
       <p data-etsy="tags"></p>
+      <dl data-etsy="listing-details"></dl><a data-etsy="listing-url" target="_blank" rel="noopener noreferrer">View listing on Etsy</a>
       <label>Add Etsy tags <input data-etsy="new-tags" type="text" maxlength="400" placeholder="vintage decor, ceramic vase"></label>
       <small>Separate tags with commas. Etsy allows up to 13 tags, 20 characters each.</small>
       <div class="action-row">
@@ -174,6 +175,12 @@
     if (typeof setInventoryEtsyStatus === "function") setInventoryEtsyStatus(itemId, current.state === "active" ? "Listed" : "Not listed");
     status.textContent = (labels[current.state] || "Review in Etsy") + " · " + current.title + " (#" + current.id + ")";
     field("tags").textContent = current.tags.length ? "Tags · " + current.tags.join(", ") : "No Etsy tags";
+    const details=field("listing-details");details.replaceChildren();
+    const date=value=>{if(!value)return 'Not supplied by Etsy';const d=new Date(typeof value==='number'?value*1000:value);return Number.isNaN(d.getTime())?'Not supplied by Etsy':d.toLocaleString();};
+    for(const [label,value] of [['Listing status',labels[current.state]||current.state],['Listing ID',current.id],['Created',date(current.creation_timestamp??current.created_timestamp??current.createdAt)],['Last updated',date(current.updated_timestamp??current.last_modified_timestamp??current.updatedAt)],['Listed date',date(current.original_creation_timestamp??current.listedAt)]]){
+      const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=String(value??'Not supplied by Etsy');details.append(dt,dd);
+    }
+    const link=field("listing-url");link.href='https://www.etsy.com/listing/'+encodeURIComponent(String(current.id)); 
     field("publish").hidden = !["draft", "inactive", "edit"].includes(current.state);
     field("delist").hidden = current.state !== "active";
   }
