@@ -237,6 +237,39 @@
     return shippingRequest;
   }
   document.addEventListener("etsy-form-selected",()=>{void loadShippingProfiles();});
+  let policyRequest;
+  async function loadPolicyOptions(){
+    const processing=form.elements.etsyProcessingProfile, returns=form.elements.etsyReturnPolicy;
+    if(!processing||!returns||processing.tagName!=="SELECT"||returns.tagName!=="SELECT")return;
+    if(policyRequest)return policyRequest;
+    let hint=document.getElementById("etsyPolicyStatus");
+    if(!hint){hint=document.createElement("small");hint.id="etsyPolicyStatus";hint.setAttribute("role","status");returns.after(hint);}
+    hint.textContent="Loading Etsy processing and return policies…";
+    policyRequest=(async()=>{
+      try{
+        const result=await requestEtsyListing({action:"listing-policy-options"});
+        const fill=(select,rows,id,label,placeholder)=>{
+          const saved=select.value;
+          const options=rows.map(row=>({id:String(row[id]),label:label(row)})).filter(row=>/^\d+$/.test(row.id));
+          select.replaceChildren(new Option(placeholder,""));
+          for(const row of options)select.append(new Option(row.label,row.id));
+          const match=options.find(row=>row.id===saved)||options.find(row=>row.label===saved);
+          if(match)select.value=match.id;
+          else if(saved){const old=new Option("Unavailable: "+saved,saved);old.disabled=true;select.append(old);select.value=saved;}
+        };
+        fill(processing,result.processing||[],"readiness_state_id",r=>{
+          const state=r.readiness_state==="ready_to_ship"?"Ready to ship":r.readiness_state==="made_to_order"?"Made to order":r.readiness_state||"Processing";
+          const min=r.min_processing_time,max=r.max_processing_time,unit=r.processing_time_unit||"days";
+          return r.name||r.title||state+(min!=null&&max!=null?": "+min+(min===max?"":"–"+max)+" "+unit:"");
+        },"Choose processing profile");
+        fill(returns,result.returns||[],"return_policy_id",r=>r.title||r.name||((r.accepts_returns?"Accept returns":"No returns")+" / "+(r.accepts_exchanges?"Accept exchanges":"No exchanges")+(r.return_deadline!=null&&(r.accepts_returns||r.accepts_exchanges)?" / "+r.return_deadline+" days":"")),"Choose return and exchange policy");
+        hint.textContent=(result.processing||[]).length+" processing profiles and "+(result.returns||[]).length+" return policies loaded from Etsy.";
+      }catch(e){hint.textContent=e.message+" Reopen Etsy tab to retry.";}
+      finally{policyRequest=null;}
+    })();
+    return policyRequest;
+  }
+  document.addEventListener("etsy-form-selected",()=>{void loadPolicyOptions();});
   optionsButton.onclick=async()=>{
     optionsButton.disabled=true;
     try{
@@ -250,9 +283,8 @@
       const nodes=[];const walk=(rows,prefix="")=>{for(const row of rows||[]){const path=prefix+row.name;nodes.push({...row,path});walk(row.children,path+" > ");}};walk(result.taxonomy);
       choices("Category",nodes,"id",r=>r.path);
       await loadShippingProfiles();
-      choices("ReturnPolicy",result.returns,"return_policy_id",r=>r.accepts_returns?"Accepts returns ("+r.return_deadline+" days)":"No returns");
-      choices("ProcessingProfile",result.processing,"readiness_state_id",r=>r.readiness_state||r.name||"Processing profile");
-      createStatus.textContent="Choose a shipping profile by name and select the remaining category and profile IDs.";
+      await loadPolicyOptions();
+      createStatus.textContent="Choose your saved Etsy profiles and select a category.";
     }catch(e){createStatus.textContent=e.message;}finally{optionsButton.disabled=false;}
   };
   draftButton.onclick=async()=>{
