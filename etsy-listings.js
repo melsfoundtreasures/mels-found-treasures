@@ -298,6 +298,7 @@
     }catch(e){createStatus.textContent=e.message;}finally{optionsButton.disabled=false;}
   };
   document.addEventListener("etsy-form-selected",()=>{if(!categoryRows.length&&!optionsButton.disabled)void optionsButton.onclick();});
+  document.addEventListener("etsy-form-selected",()=>{if(!categoryRows.length&&!optionsButton.disabled)void optionsButton.onclick();});
   draftButton.onclick=async()=>{
     if(!itemId||!data.items.some(i=>i.id===itemId)){createStatus.textContent="Save Item first, then reopen it.";return;}
     if(listing){createStatus.textContent="This item already has a linked Etsy listing.";return;}
