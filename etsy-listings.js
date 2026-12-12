@@ -287,14 +287,17 @@
       const nodes=[];const walk=(rows,prefix="")=>{for(const row of rows||[]){const path=prefix+row.name;nodes.push({...row,path});walk(row.children,path+" > ");}};walk(result.taxonomy);
       categoryRows=nodes;
       const category=form.elements.etsyCategory;
-      const list=document.createElement("datalist");list.id="etsy-options-Category";document.getElementById(list.id)?.remove();
-      for(const row of nodes)list.append(new Option(row.path,row.path));
-      category.setAttribute("list",list.id);category.after(list);
+      const saved=category.value;
+      category.replaceChildren(new Option("Choose Etsy category",""));
+      for(const row of nodes)category.append(new Option(row.path,String(row.id)));
+      const match=nodes.find(row=>String(row.id)===saved||row.path===saved);
+      if(match)category.value=String(match.id);
       await loadShippingProfiles();
       await loadPolicyOptions();
       createStatus.textContent="Choose your saved Etsy profiles and select a category.";
     }catch(e){createStatus.textContent=e.message;}finally{optionsButton.disabled=false;}
   };
+  document.addEventListener("etsy-form-selected",()=>{if(!categoryRows.length&&!optionsButton.disabled)void optionsButton.onclick();});
   draftButton.onclick=async()=>{
     if(!itemId||!data.items.some(i=>i.id===itemId)){createStatus.textContent="Save Item first, then reopen it.";return;}
     if(listing){createStatus.textContent="This item already has a linked Etsy listing.";return;}
