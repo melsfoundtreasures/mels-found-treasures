@@ -69,7 +69,7 @@
         etsyField('Materials','Materials (comma separated)');
         etsyField('ListingType','Listing type','select',['Physical Item','Digital Item']);
         const qty=etsyField('Quantity','Quantity','number');qty.input.min='1';qty.input.step='1';
-        section('Category');fields.append(category);category.classList.add('marketplace-wide');
+        section('Category');const oldCategory=form.elements.etsyCategory;const categorySelect=document.createElement('select');categorySelect.name='etsyCategory';categorySelect.append(new Option('Choose Etsy category',''));oldCategory.replaceWith(categorySelect);fields.append(category);category.classList.add('marketplace-wide');
         const optional=document.createElement('details');optional.className='marketplace-wide';const summary=document.createElement('summary');summary.textContent='Show optional fields';optional.append(summary);
         for(const [name,caption] of [['Color','Color'],['Style','Style'],['Occasion','Occasion'],['OtherSpecifics','Other category specifics']])optional.append(etsyField(name,caption).label);
         fields.append(optional);
@@ -232,7 +232,7 @@
   }
   function fill(key,item,reset=false){
     for(const [suffix,fallback] of [['Title',item.title||''],['Price',item.expectedPrice??''],['Category',item.category||''],['Condition',''],['Description',item.description||'']]){
-      const input=form.elements[key+suffix];if(input)input.value=reset?fallback:listingDraftValue(item,key,suffix,draftFlags);
+      const input=form.elements[key+suffix];if(input){const value=reset?fallback:listingDraftValue(item,key,suffix,draftFlags);if(input.tagName==='SELECT'&&value&&![...input.options].some(o=>o.value===String(value)))input.append(new Option(String(value),String(value)));input.value=value;}
     }
     if(reset){for(const suffix of ['Title','Description','Price','Category'])draftFlags[key+suffix]=false;storeFlags();}
     if(!reset && key==='etsy'){
