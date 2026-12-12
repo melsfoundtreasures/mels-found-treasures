@@ -149,7 +149,7 @@ button.costs-need-update{background:#b91c1c;color:#fff;border:1px solid #f87171}
         <div><h2><button id="inventoryViewBtn" class="ghost" type="button" style="font:inherit">Inventory</button></h2><p id="inventoryViewHint" class="muted"></p></div><button id="inventoryHomeBtn" class="secondary hidden" type="button">Back to home</button>
         <div class="toolbar">
           <input id="searchInput" class="search" placeholder="Search title, SKU, location..." />
-          <select id="sortSelect">
+          <select id="inventoryMarketplace" aria-label="Marketplace"><option value="all">All marketplaces</option><option>eBay</option><option>Etsy</option><option>Facebook Marketplace</option><option>Poshmark</option><option value="none">Not listed on any marketplace</option></select><select id="sortSelect">
             <option value="newest">Newest</option>
             <option value="oldest">Oldest</option>
             <option value="valueHigh">Value: high to low</option>
@@ -606,12 +606,24 @@ function renderFilters(){
   document.getElementById('filterChips').innerHTML=Object.keys(labels).map(k=>`<button class="chip ${activeFilter===k?'active':''}" data-filter="${k}">${labels[k]} · ${counts[k]}</button>`).join('');
   document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{activeFilter=b.dataset.filter;render();});
 }
+function inventoryMarketplaceMatches(i){
+ const filter=document.getElementById('inventoryMarketplace')?.value||'all';if(filter==='all')return true;
+ const saved=normalizeSalePlatform(i.marketplace), platforms=new Set();
+ if(i.status==='sold'){for(const sale of data.sales.filter(s=>s.itemId===i.id))platforms.add(normalizeSalePlatform(sale.marketplace));}
+ else if(i.status==='listed'){
+ if(saved)platforms.add(saved);
+ if(/^\d{9,16}$/.test(String(ebayListingId(rawItems.get(i.id)||{})||'')))platforms.add('eBay');
+ if(etsyInventoryStatus.get(i.id)==='Listed')platforms.add('Etsy');
+ if(etsyInventoryStatus.get(i.id)==='Not listed')platforms.delete('Etsy');
+ }
+ return filter==='none'?platforms.size===0&& (i.status!=='listed'||etsyInventoryStatus.has(i.id)):platforms.has(filter);
+}
 function filteredItems(){
   const q=document.getElementById('searchInput')?.value?.toLowerCase()||'';
   let arr=data.items.filter(i=>{
     if(activeFilter!=='sold'&&i.status==='sold')return false;
     if(activeFilter==='listed'&&i.status!=='listed')return false;if(activeFilter==='unlisted'&&i.status!=='unlisted')return false;if(activeFilter==='sold'&&i.status!=='sold')return false;if(activeFilter==='stale'&&!(i.status==='listed'&&daysBetween(i.listingDate)>90))return false;if(activeFilter==='strong'){const s=calcSellThrough(i);if(!(s!==null&&s>=60&&i.status!=='sold'))return false;}
-    return [i.title,i.sku,i.location,i.category,i.source].join(' ').toLowerCase().includes(q);
+    return inventoryMarketplaceMatches(i)&&[i.title,i.sku,i.location,i.category,i.source].join(' ').toLowerCase().includes(q);
   });
   const sort=document.getElementById('sortSelect')?.value||'newest';
   arr.sort((a,b)=>{if(sort==='oldest')return new Date(a.createdAt)-new Date(b.createdAt);if(sort==='valueHigh')return Number(b.expectedPrice)-Number(a.expectedPrice);if(sort==='roiHigh')return expectedNet(b)-expectedNet(a);if(sort==='stale')return daysBetween(b.listingDate)-daysBetween(a.listingDate);return new Date(b.createdAt)-new Date(a.createdAt)});
@@ -840,6 +852,7 @@ document.getElementById('driveSyncBtn').onclick=syncFromDrive;
 document.getElementById('backupBtn').onclick=downloadFullBackup;
 document.getElementById('searchInput').addEventListener('input',renderInventory);
 document.getElementById('sortSelect').addEventListener('change',renderInventory);
+document.getElementById('inventoryMarketplace').addEventListener('change',()=>{inventoryFullView=true;renderInventory();});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;document.getElementById('installBtn').classList.remove('hidden')});
 document.getElementById('installBtn').onclick=async()=>{if(!deferredPrompt)return;deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;document.getElementById('installBtn').classList.add('hidden')};
 
@@ -1204,7 +1217,7 @@ function updateInventoryViewLabels(){
  document.getElementById('inventoryViewHint').textContent=inventoryFullView?(activeFilter==='sold'?'Sold items. Open an item to view it or add stock.':'Listed and Unlisted inventory. Sold items are in Sales or the Sold filter.'):'The six most recently listed items. Select Inventory to see all unsold stock.';
 }
 document.getElementById('inventoryViewBtn').onclick=()=>{inventoryFullView=true;activeFilter='all';document.getElementById('searchInput').value='';render();};
-document.getElementById('inventoryHomeBtn').onclick=()=>{inventoryFullView=false;activeFilter='all';document.getElementById('searchInput').value='';document.getElementById('sortSelect').value='newest';render();};
+document.getElementById('inventoryHomeBtn').onclick=()=>{inventoryFullView=false;activeFilter='all';document.getElementById('searchInput').value='';document.getElementById('sortSelect').value='newest';document.getElementById('inventoryMarketplace').value='all';render();};
 for(const [id,event] of [['searchInput','input'],['sortSelect','change'],['filterChips','click']])document.getElementById(id).addEventListener(event,()=>{inventoryFullView=true;},true);
 // Refresh just the item changed by a cost save, without listing or re-signing photos.
 async function refreshSavedCostItem(itemId){
