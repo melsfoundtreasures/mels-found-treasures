@@ -26,6 +26,7 @@
     for(const [name] of definitions){panels[name].hidden=name!==key;
       const button=tabs.querySelector('[data-market-tab="'+name+'"]');button.setAttribute('aria-selected',String(name===key));button.tabIndex=name===key?0:-1;
       sidebar.querySelector('[data-market-tab="'+name+'"]').setAttribute('aria-pressed',String(name===key));}
+    if(key==='etsy')document.dispatchEvent(new Event('etsy-form-selected'));
     if(focus)tabs.querySelector('[data-market-tab="'+key+'"]').focus();
   }
   for(const [key,label] of definitions){
@@ -72,7 +73,7 @@
         const optional=document.createElement('details');optional.className='marketplace-wide';const summary=document.createElement('summary');summary.textContent='Show optional fields';optional.append(summary);
         for(const [name,caption] of [['Color','Color'],['Style','Style'],['Occasion','Occasion'],['OtherSpecifics','Other category specifics']])optional.append(etsyField(name,caption).label);
         fields.append(optional);
-        section('Shipping');etsyField('ShippingProfile','Shipping profile');etsyField('ProcessingProfile','Processing profile');
+        section('Shipping');etsyField('ShippingProfile','Shipping profile','select');etsyField('ProcessingProfile','Processing profile');
         for(const [name,caption] of [['WeightLb','Package weight (lb)'],['WeightOz','Package weight (oz)'],['LengthIn','Length (in)'],['WidthIn','Width (in)'],['HeightIn','Height (in)']]){const f=etsyField(name,caption,'number');if(name==='WeightOz')f.input.max='15.99';}
         section('Returns & exchanges');etsyField('ReturnPolicy','Return and exchange policy');
         section('Pricing & renewal policy');fields.append(price);
