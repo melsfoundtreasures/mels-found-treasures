@@ -259,8 +259,9 @@
         };
         fill(processing,result.processing||[],"readiness_state_id",r=>{
           const state=r.readiness_state==="ready_to_ship"?"Ready to ship":r.readiness_state==="made_to_order"?"Made to order":r.readiness_state||"Processing";
-          const min=r.min_processing_time,max=r.max_processing_time,unit=r.processing_time_unit||"days";
-          return r.name||r.title||state+(min!=null&&max!=null?": "+min+(min===max?"":"–"+max)+" "+unit:"");
+          const min=r.min_processing_days??r.min_processing_time,max=r.max_processing_days??r.max_processing_time,unit=r.min_processing_days!=null?"days":r.processing_time_unit||"days";
+          const duration=String(r.processing_days_display_label||"").trim()||(min!=null&&max!=null?min+(min===max?"":"–"+max)+" "+unit:"");
+          return state+(duration?": "+duration:" (processing time unavailable)");
         },"Choose processing profile");
         fill(returns,result.returns||[],"return_policy_id",r=>r.title||r.name||((r.accepts_returns?"Accept returns":"No returns")+" / "+(r.accepts_exchanges?"Accept exchanges":"No exchanges")+(r.return_deadline!=null&&(r.accepts_returns||r.accepts_exchanges)?" / "+r.return_deadline+" days":"")),"Choose return and exchange policy");
         hint.textContent=(result.processing||[]).length+" processing profiles and "+(result.returns||[]).length+" return policies loaded from Etsy.";
