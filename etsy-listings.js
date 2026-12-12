@@ -249,6 +249,33 @@
     photoButton.disabled=true;
     try{await uploadInventoryPhotos(itemId,version);}catch(e){createStatus.textContent=e.message;}finally{photoButton.disabled=false;}
   };
+  const pull=document.createElement("button");pull.type="button";pull.className="secondary";pull.textContent="Pull photos from Etsy";field("manage").append(pull);
+  const bulk=document.createElement("button");bulk.type="button";bulk.className="secondary";bulk.textContent="Import Etsy Photos";document.getElementById("sortSelect").after(bulk);
+  let importingPhotos=false;
+  async function pullPhotos(id,report){
+    let count=0;
+    for(let n=0;n<30;n++){
+      const result=await requestEtsyListing({action:"listing-import-photos",inventoryId:id});
+      count+=result.imported||0;report(count);
+      if(!result.remaining)return count;
+    }
+    throw Error("Photo import needs another pass.");
+  }
+  pull.onclick=async()=>{
+    if(importingPhotos||saving||!itemId||!listing)return;
+    const id=itemId;importingPhotos=true;pull.disabled=true;
+    try{const n=await pullPhotos(id,n=>createStatus.textContent=n+" photos imported…");createStatus.textContent=n+" new photos saved. Close the item and refresh Supabase to view them.";}
+    catch(e){createStatus.textContent=e.message;}finally{importingPhotos=false;pull.disabled=false;}
+  };
+  bulk.onclick=async()=>{
+    if(importingPhotos||saving||!ready||document.querySelector("dialog[open]"))return;
+    if(!confirm("Copy photos from linked Etsy listings? Existing photos will be kept."))return;
+    importingPhotos=true;bulk.disabled=true;let count=0,failed=0;
+    try{const result=await requestEtsyListing({action:"listing-photo-import-candidates"});const ids=result.inventoryIds||[];
+      for(let i=0;i<ids.length;i++){try{count+=await pullPhotos(ids[i],n=>bulk.textContent="Etsy "+(i+1)+"/"+ids.length+" · "+(count+n)+" photos");}catch(e){failed++;}}
+      await syncFromDrive();toast(count+" Etsy photos imported. "+failed+" items need retry.");
+    }catch(e){toast(e.message);}finally{bulk.textContent="Import Etsy Photos";bulk.disabled=false;importingPhotos=false;}
+  };
   let shippingRequest;
   async function loadShippingProfiles(){
     const select=form.elements.etsyShippingProfile;
