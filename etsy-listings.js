@@ -35,6 +35,7 @@
   async function requestEtsyListing(payload) {
     await ensureSession();
     const response = await fetch(SB_URL + "/functions/v1/etsy-oauth", {
+      signal: AbortSignal.timeout(45000),
       method: "POST",
       headers: { apikey: SB_KEY, Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -274,6 +275,7 @@
   let categoryRows=[];
   optionsButton.onclick=async()=>{
     optionsButton.disabled=true;
+    createStatus.textContent="Loading Etsy categories and profiles…";
     try{
       const result=await requestEtsyListing({action:"listing-create-options"});
       const choices=(name,rows,id,label)=>{
@@ -296,7 +298,7 @@
   draftButton.onclick=async()=>{
     if(!itemId||!data.items.some(i=>i.id===itemId)){createStatus.textContent="Save Item first, then reopen it.";return;}
     if(listing){createStatus.textContent="This item already has a linked Etsy listing.";return;}
-    if(!confirm("Create an unpublished draft on Etsy?"))return;
+    createStatus.textContent="Checking required listing fields…";
     draftButton.disabled=true;const id=itemId, currentVersion=version;
     try{
       const made={"I did":"i_did","A member of my shop":"collective","Another company or person":"someone_else"}[val("WhoMade")];
@@ -313,6 +315,7 @@
       if(!draft.description.trim())missing.push("Description");
       if(!(Number(draft.price)>0))missing.push("Price");
       if(missing.length){createStatus.textContent="Complete these fields: "+missing.join("; ");return;}
+      createStatus.textContent="Creating unpublished Etsy draft…";
       const result=await requestEtsyListing({action:"listing-create-draft",inventoryId:id,draft});
       if(currentVersion!==version)return;
       show(result.listing);createStatus.textContent="Etsy draft created. Uploading available inventory photos…";
