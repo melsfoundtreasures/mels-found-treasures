@@ -165,6 +165,7 @@
 
   function show(current) {
     listing = current;
+    const createButton=panel.querySelector("[data-create-draft]");if(createButton)createButton.hidden=Boolean(current);
     field("link").hidden = Boolean(current);
     field("manage").hidden = !current;
     if (!current) {
@@ -203,6 +204,56 @@
     }
   }
 
+  const createBox=document.createElement("div");
+  createBox.innerHTML='<button type="button" class="secondary" data-create-options>Load Etsy categories and profiles</button> <button type="button" data-create-draft>Save Etsy Draft</button><p data-create-status role="status"></p>';
+  panel.prepend(createBox);
+  // Keep creation controls inside the Etsy tab when the marketplace panel is moved.
+  const createStatus=createBox.querySelector("[data-create-status]");
+  const val=name=>form.elements["etsy"+name]?.value||"";
+  const optionsButton=createBox.querySelector("[data-create-options]");
+  const draftButton=createBox.querySelector("[data-create-draft]");
+  optionsButton.onclick=async()=>{
+    optionsButton.disabled=true;
+    try{
+      const result=await requestEtsyListing({action:"listing-create-options"});
+      const choices=(name,rows,id,label)=>{
+        const input=form.elements["etsy"+name];if(!input)return;
+        const list=document.createElement("datalist");list.id="etsy-options-"+name;document.getElementById(list.id)?.remove();
+        for(const row of rows||[]){const o=document.createElement("option");o.value=String(row[id]);o.label=label(row);list.append(o);}
+        input.setAttribute("list",list.id);input.after(list);
+      };
+      const nodes=[];const walk=(rows,prefix="")=>{for(const row of rows||[]){const path=prefix+row.name;nodes.push({...row,path});walk(row.children,path+" > ");}};walk(result.taxonomy);
+      choices("Category",nodes,"id",r=>r.path);
+      choices("ShippingProfile",result.shipping,"shipping_profile_id",r=>r.title);
+      choices("ReturnPolicy",result.returns,"return_policy_id",r=>r.accepts_returns?"Accepts returns ("+r.return_deadline+" days)":"No returns");
+      choices("ProcessingProfile",result.processing,"readiness_state_id",r=>r.readiness_state||r.name||"Processing profile");
+      createStatus.textContent="Select category and profile IDs from the suggestions.";
+    }catch(e){createStatus.textContent=e.message;}finally{optionsButton.disabled=false;}
+  };
+  draftButton.onclick=async()=>{
+    if(!itemId||!data.items.some(i=>i.id===itemId)){createStatus.textContent="Save Item first, then reopen it.";return;}
+    if(listing){createStatus.textContent="This item already has a linked Etsy listing.";return;}
+    if(!confirm("Create an unpublished draft on Etsy?"))return;
+    draftButton.disabled=true;const id=itemId, currentVersion=version;
+    try{
+      const made={"I did":"i_did","A member of my shop":"collective","Another company or person":"someone_else"}[val("WhoMade")];
+      const year=val("WhenMade");const years={"Made to order":"made_to_order","2020s":"2020_2026","2010s":"2010_2019","2000s":"2000_2009","1990s (Vintage)":"1990s","1980s (Vintage)":"1980s","1970s (Vintage)":"1970s","1960s (Vintage)":"1960s","1950s (Vintage)":"1950s","1940s (Vintage)":"1940s","1930s (Vintage)":"1930s","1920s (Vintage)":"1920s","Before 1920":"before_1920"};
+      const draft={title:val("Title"),description:val("Description"),price:val("Price"),quantity:val("Quantity"),who_made:made,when_made:years[year],taxonomy_id:val("Category"),shipping_profile_id:val("ShippingProfile"),return_policy_id:val("ReturnPolicy"),readiness_state_id:val("ProcessingProfile"),type:val("ListingType")==="Physical Item"?"physical":"download",is_supply:String(val("WhatIs")==="A supply or tool to make things"),should_auto_renew:String(val("Renewal")==="Automatic"),tags:val("DraftTags"),materials:val("Materials"),is_personalizable:String(val("Personalization")==="On"),personalization_instructions:val("PersonalizationInstructions"),item_length:val("LengthIn"),item_width:val("WidthIn"),item_height:val("HeightIn"),item_dimensions_unit:"in"};
+      const weight=Number(val("WeightLb"))*16+Number(val("WeightOz"));if(weight>0){draft.item_weight=String(weight);draft.item_weight_unit="oz";}
+      if(!made||!years[year]||!val("WhatIs")||!/^\d+$/.test(draft.taxonomy_id)||!/^\d+$/.test(draft.shipping_profile_id))throw Error("Complete item details and select numeric category and shipping profile IDs.");
+      const result=await requestEtsyListing({action:"listing-create-draft",inventoryId:id,draft});
+      if(currentVersion!==version)return;
+      show(result.listing);createStatus.textContent="Etsy draft created. Uploading available inventory photos…";
+      const item=data.items.find(i=>i.id===id);const photos=item.photos?.length?item.photos:[item.photo].filter(Boolean);
+      let uploaded=0;
+      for(const source of photos.slice(0,20)){
+        if(currentVersion!==version)return;
+        if(typeof source!=="string"||!source.startsWith("data:image/"))continue;
+        await requestEtsyListing({action:"listing-upload-photo",inventoryId:id,image:source,rank:uploaded+1});uploaded++;
+      }
+      createStatus.textContent="Etsy draft saved. "+uploaded+" photo(s) uploaded. Review before publishing.";
+    }catch(e){createStatus.textContent=e.message+" Check Etsy Shop Manager before retrying.";}finally{draftButton.disabled=false;}
+  };
   field("refresh").onclick = () => run("listing-view");
   field("attach").onclick = () => run("listing-link", { listingId: field("id").value.trim() });
   field("save-tags").onclick = () => run("listing-tags", { tags: field("new-tags").value });
