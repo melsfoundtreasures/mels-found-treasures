@@ -158,6 +158,7 @@
     requestEtsyListing({ action: "listing-statuses" }).then(result => {
       const states = new Map(result.statuses.map(row => [row.inventoryId, row.listed]));
       for (const item of data.items) setInventoryEtsyStatus(item.id, states.get(item.id) ? "Listed" : "Not listed");
+      if(document.getElementById("inventoryMarketplace")?.value!=="all")renderInventory();
     }).catch(() => {
       // Leave the last known status visible when the marketplace cannot be reached.
     });
