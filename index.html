@@ -1288,5 +1288,14 @@ handlePlatformListingFile=async function(file){
 <script src="./marketplace-forms.js?v=etsy-restore-9"></script>
 <script src="./ebay-cost-labels.js?v=ebay-shared-fields-2"></script>
 <script src="./stats.js?v=marketplace-popup"></script>
+<script>
+(()=>{const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Connect eBay Account';const status=document.createElement('span');status.className='muted';const anchor=document.getElementById('driveSyncBtn');anchor.after(b,status);
+async function call(action){if(!session?.access_token)throw Error('Sign in to Found Treasures first');return request('/functions/v1/ebay-oauth',{method:'POST',body:JSON.stringify({action})});}
+b.onclick=async()=>{b.disabled=true;try{const result=await call('start');const u=new URL(result.authorizationUrl);if(u.origin!=='https://auth.ebay.com')throw Error('Invalid authorization URL');location.assign(u.href);}catch(e){status.textContent=e.message;b.disabled=false;}};
+const result=new URLSearchParams(location.search).get('ebay');if(result){status.textContent=result==='connected'?'eBay authorization returned successfully. Checking connection…':'eBay authorization: '+result;const u=new URL(location.href);u.searchParams.delete('ebay');history.replaceState(null,'',u);}
+async function check(){try{const r=await call('status');status.textContent=r.connected?'eBay connected':'eBay not connected';b.textContent=r.connected?'Reconnect eBay Account':'Connect eBay Account';}catch{}}
+check();b.addEventListener('focus',check);
+})();
+</script>
 </body>
 </html>
