@@ -369,7 +369,7 @@ async function syncFromDrive(){
   const [inventory,sales,photoRows]=await Promise.all([
     request('/rest/v1/inventory'+filter),
     request('/rest/v1/sales'+filter),
-    request('/rest/v1/item_photos?user_id=eq.'+TARGET_USER+'&order=sort_order,id&limit=1000')
+    fetchAllStoredPhotoRows()
   ]);
   if(inventory.length>=1000||sales.length>=1000)throw new Error('Account exceeds this version’s 1,000-row limit');
   rawItems=new Map(inventory.map(r=>[r.id,r]));
@@ -432,9 +432,13 @@ async function startSupabase(){
 
 const PHOTO_BUCKET='reseller-photos';
 let photoImportBusy=false;
+async function fetchAllStoredPhotoRows(){
+const rows=[];let last=null;
+for(;;){const page=await request('/rest/v1/item_photos?user_id=eq.'+TARGET_USER+'&order=id&limit=500'+(last?'&id=gt.'+encodeURIComponent(last):''));if(!Array.isArray(page))throw Error('Invalid photo response');if(!page.length)break;const next=page[page.length-1].id;if(!next||next===last)throw Error('Photo pagination stalled');rows.push(...page);last=next;}
+return rows.sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0)||a.id.localeCompare(b.id));}
 async function loadStoredPhotos(rows=null){
- if(!rows)rows=await request('/rest/v1/item_photos?user_id=eq.'+TARGET_USER+'&order=sort_order,id&limit=1000');
- if(rows.length>=1000)throw new Error('Photo count exceeds this version’s 1,000-photo limit');
+ if(!rows)rows=await fetchAllStoredPhotoRows();
+
  const groups=new Map();
  for(const r of rows){
   if(!r.storage_path.startsWith(TARGET_USER+'/'+r.inventory_id+'/'))continue;
