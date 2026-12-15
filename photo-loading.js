@@ -60,7 +60,7 @@ async function loadThumbnailCells(cells) {
     const cached = thumbnailUrls.get(job.path);
     const inline = job.item.photo?.startsWith("data:image/") ? job.item.photo : null;
     const url = cached?.url || job.vendooPreview || inline;
-    if (!url) { job.cell.textContent = job.path ? "Open for photo" : "No photo"; continue; }
+    if (!url) { job.cell.textContent = job.path ? "Loading photo…" : "No photo"; if(job.path) queueMissingThumbnail(job); continue; }
     const image = document.createElement("img");
     image.alt = "";
     image.width = 64;
@@ -75,7 +75,7 @@ async function loadThumbnailCells(cells) {
         image.src = job.vendooPreview;
         return;
       }
-      job.cell.textContent = "Open for photo";
+      job.cell.textContent = "Loading photo…"; queueMissingThumbnail(job);
     };
     image.src = url;
     job.cell.replaceChildren(image);
@@ -177,3 +177,23 @@ openItem = async function (id = null) {
     if (editingId === id) toast("Some photos could not load. Close and reopen the item to retry.");
   }
 };
+
+const thumbnailPending=new Map(), thumbnailAttempted=new Set();
+let thumbnailWorkers=0;
+function queueMissingThumbnail(job){
+ if(!job.path||thumbnailAttempted.has(job.path)||thumbnailPending.has(job.path)){job.cell.textContent="Open for photo";return;}
+ thumbnailPending.set(job.path,job);pumpMissingThumbnails();
+}
+function pumpMissingThumbnails(){
+ while(thumbnailWorkers<2&&thumbnailPending.size){
+ const [path,job]=thumbnailPending.entries().next().value;thumbnailPending.delete(path);thumbnailAttempted.add(path);thumbnailWorkers++;
+ (async()=>{try{
+ const primary=job.item.storagePhotos?.find(p=>p.is_primary)||job.item.storagePhotos?.[0];
+ let source=primary?.url||job.item.photo||job.item.photos?.[0];
+ if(primary){const signed=await request("/storage/v1/object/sign/"+PHOTO_BUCKET+"/"+primary.storage_path,{method:"POST",body:JSON.stringify({expiresIn:3600})});source=signedPhotoUrl(signed.signedURL||signed.signedUrl);}
+ if(!source)return;
+ const item={...job.item,storagePhotos:primary?[{...primary,url:source}]:[],photo:source};
+ await cacheOpenedItemThumbnail(item);
+ }catch{}finally{if(job.cell.isConnected&&!job.cell.querySelector("img"))job.cell.textContent="Open for photo";thumbnailWorkers--;pumpMissingThumbnails();}})();
+ }
+}
