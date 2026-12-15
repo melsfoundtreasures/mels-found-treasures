@@ -1297,5 +1297,11 @@ async function check(){try{const r=await call('status');status.textContent=r.con
 check();b.addEventListener('focus',check);
 })();
 </script>
+<script>
+(()=>{const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Preview eBay Listings';document.getElementById('driveSyncBtn').after(b);
+b.onclick=async()=>{b.disabled=true;const d=document.createElement('dialog');d.className='modal';const h=document.createElement('h2');h.textContent='eBay active listings preview';const msg=document.createElement('p');msg.textContent='Loading…';const list=document.createElement('div');list.style.cssText='max-height:55vh;overflow:auto';const close=document.createElement('button');close.textContent='Close';close.onclick=()=>d.close();d.append(h,msg,list,close);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal();
+try{let page=1,pages=1,total=0;const seen=new Set();do{const r=await request('/functions/v1/ebay-oauth?page='+page,{method:'POST',body:JSON.stringify({action:'listing-preview'})});pages=r.pages;total=r.total;for(const i of r.items){if(seen.has(i.id))continue;seen.add(i.id);const matches=(data.items||[]).filter(x=>i.sku&&String(x.sku||'').trim()===i.sku.trim());const p=document.createElement('p');p.textContent=i.title+' | '+i.currency+' '+i.price+' | SKU: '+(i.sku||'None')+' | '+(matches.length===1?'SKU match':matches.length>1?'Multiple SKU matches':'Review needed');list.append(p);}msg.textContent='Retrieved '+seen.size+' of '+total+' listings. No inventory changes made.';page++;}while(page<=pages&&page<=125&&d.open);}catch(e){msg.textContent='Preview failed: '+e.message;}finally{b.disabled=false;}};
+})();
+</script>
 </body>
 </html>
