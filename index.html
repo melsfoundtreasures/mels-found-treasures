@@ -108,7 +108,7 @@ button.costs-need-update{background:#b91c1c;color:#fff;border:1px solid #f87171}
     .item-page-content{padding:20px 14px 36px}
   }
 </style>
-<link rel="stylesheet" href="./stats.css?v=marketplace-popup">
+<link rel="stylesheet" href="./stats.css?v=marketplace-sales-drilldown-1">
 </head>
 <body>
   <header class="topbar">
@@ -513,12 +513,27 @@ function saleSearchMatches(s,item,query,raw){
 document.getElementById('salesSearchInput').addEventListener('input',renderSales);
 document.getElementById('salesSearchClear').onclick=()=>{document.getElementById('salesSearchInput').value='';renderSales();};
 let editingSaleId=null;
+function statsSalesRoute(){
+ const p=new URLSearchParams(location.hash.slice(1)),platform=normalizeSalePlatform(p.get('sales'));
+ if(!platform)return null;
+ const days=['30','90','365'].includes(p.get('days'))?Number(p.get('days')):null;
+ return {platform,days,from:p.get('from')==='stats'?'stats':'home'};
+}
+function salesInStatsScope(s,scope,today){
+ if(!scope)return true;
+ if(normalizeSalePlatform(s.marketplace)!==scope.platform)return false;
+ if(scope.days===null)return true;
+ const day=Date.parse(s.saleDate+'T00:00:00Z'),end=Date.parse(today+'T00:00:00Z');
+ return Number.isFinite(day)&&day<=end&&day>=end-(scope.days-1)*86400000;
+}
 function renderSales(){
  const list=document.getElementById('salesList');
- const query=document.getElementById('salesSearchInput').value,sales=[...data.sales].filter(s=>saleSearchMatches(s,data.items.find(i=>i.id===s.itemId),query,rawSales.get(s.id))).sort((a,b)=>new Date(b.saleDate)-new Date(a.saleDate));
+ const scope=statsSalesRoute(),d=new Date(),today=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+ const scoped=data.sales.filter(s=>salesInStatsScope(s,scope,today));
+ const query=document.getElementById('salesSearchInput').value,sales=scoped.filter(s=>saleSearchMatches(s,data.items.find(i=>i.id===s.itemId),query,rawSales.get(s.id))).sort((a,b)=>new Date(b.saleDate)-new Date(a.saleDate));
  const total=sales.reduce((sum,s)=>sum+(saleProfit(s,data.items.find(i=>i.id===s.itemId))??0),0);
- document.getElementById('salesSummary').textContent=sales.length+' of '+data.sales.length+' sales · '+money(total)+' known profit; '+sales.filter(s=>s.financialsPending||saleNeedsCOG(s)).length+' need costs or expenses';
- if(!sales.length){list.innerHTML='<div class="muted">'+(data.sales.length?'No sales match your search.':'No sales recorded yet.')+'</div>';return;}
+ document.getElementById('salesSummary').textContent=sales.length+' of '+scoped.length+' sales · '+money(total)+' known profit; '+sales.filter(s=>s.financialsPending||saleNeedsCOG(s)).length+' need costs or expenses';
+ if(!sales.length){list.innerHTML='<div class="muted">'+(scoped.length?'No sales match your search.':scope?'No sales for this marketplace and period.':'No sales recorded yet.')+'</div>';return;}
  list.innerHTML=sales.map(s=>{
   const i=data.items.find(i=>i.id===s.itemId),p=saleProfit(s,i);
   return `<article class="sale-card" data-sale-id="${escapeHtml(s.id)}" role="button" tabindex="0" aria-label="Edit sale for ${escapeHtml(i?.title||'item')}"><div class="thumb" data-sales-thumbnail-id="${escapeHtml(s.itemId)}">Sold</div><div><h3>${escapeHtml(i?.title||'Unknown item')}</h3><div class="meta"><span>${escapeHtml(s.saleDate)}</span><span>Sold ${money(s.salePrice)}</span>${s.marketplace?`<span>${escapeHtml(s.marketplace)}</span>`:''}<span>Edit sale</span></div></div><div class="item-side"><div class="${saleNeedsCOG(s)?'loss':p>=0?'profit':'loss'}">${s.financialsPending?'Review '+escapeHtml(s.marketplace||'marketplace')+' fees / postage':saleNeedsCOG(s)?'Missing COG — tap to enter':money(p)+' profit'}</div></div></article>`;
@@ -590,7 +605,7 @@ function renderKPIs(){
   const cards=['eBay','Etsy','Facebook Marketplace'].map(platform=>{
     const sales=data.sales.filter(sale=>normalizeSalePlatform(sale.marketplace)===platform);
     const revenue=sales.reduce((total,sale)=>total+Number(sale.salePrice||0),0);
-    return '<button type="button" class="kpi marketplace-total" data-marketplace-stats="'+escapeHtml(platform)+'" aria-haspopup="dialog"><span class="label">'+escapeHtml(platform)+' total sales</span><span class="value">'+money(revenue)+'</span><span class="mini">View '+escapeHtml(platform)+' stats</span></button>';
+    return '<button type="button" class="kpi marketplace-total" data-marketplace-stats="'+escapeHtml(platform)+'"><span class="label">'+escapeHtml(platform)+' total sales</span><span class="value">'+money(revenue)+'</span><span class="mini">View '+escapeHtml(platform)+' sales</span></button>';
   });
   document.getElementById('kpis').innerHTML=cards.join('');
 }
@@ -1291,7 +1306,7 @@ handlePlatformListingFile=async function(file){
 <link rel="stylesheet" href="./app-theme.css?v=all-pages-1">
 <script src="./marketplace-forms.js?v=etsy-restore-9"></script>
 <script src="./ebay-cost-labels.js?v=ebay-shared-fields-2"></script>
-<script src="./stats.js?v=marketplace-popup"></script>
+<script src="./stats.js?v=marketplace-sales-drilldown-1"></script>
 <script>
 (()=>{const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Connect eBay Account';const status=document.createElement('span');status.className='muted';const anchor=document.getElementById('driveSyncBtn');anchor.after(b,status);
 async function call(action){if(!session?.access_token)throw Error('Sign in to Found Treasures first');return request('/functions/v1/ebay-oauth',{method:'POST',body:JSON.stringify({action})});}
