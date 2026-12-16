@@ -87,6 +87,29 @@ function buildResellerStats(items, sales, options, profitForSale) {
   const reports = document.getElementById("statsReports");
   const coverage = document.getElementById("statsCoverage");
   const escape = escapeHtml;
+  const salesPanel = document.getElementById("salesList").closest("section");
+  const salesHomeMarker = document.createComment("sales panel home position");
+  salesPanel.before(salesHomeMarker);
+  const salesPage = document.createElement("section");
+  salesPage.id = "marketplaceSalesPage";
+  salesPage.className = "shell hidden";
+  salesPage.innerHTML = '<div class="stats-heading"><div><a id="marketplaceSalesBack" href="#stats">← Back to stats</a><h1 tabindex="-1" id="marketplaceSalesTitle"></h1></div><label class="marketplace-stats-period">Sales period<select id="marketplaceSalesPeriod"><option value="all">All time</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option></select></label></div><p id="marketplaceSalesRevenue" role="status"></p>';
+  page.after(salesPage);
+  const drillPeriod = salesPage.querySelector("#marketplaceSalesPeriod");
+  const drillRevenue = salesPage.querySelector("#marketplaceSalesRevenue");
+  let lastSalesScope = null;
+  function openSalesPage(platform, selectedPeriod, from) {
+    location.hash = new URLSearchParams({sales:platform,days:selectedPeriod,from}).toString();
+  }
+  function renderSalesHeader(scope) {
+    const records = data.sales.filter(s => salesInStatsScope(s,scope,localToday()));
+    const total = records.reduce((sum,s)=>sum+Number(s.salePrice||0),0);
+    drillRevenue.textContent = ready ? money(total)+" item revenue · "+number(records.length)+" sale records" : (session?"Loading your sales…":"Sign in to see sales.");
+  }
+  drillPeriod.addEventListener("change",()=>{
+    const scope=statsSalesRoute();
+    if(scope)openSalesPage(scope.platform,drillPeriod.value,scope.from);
+  });
   const number = value => new Intl.NumberFormat().format(value);
   const days = entry => entry.speedUnits ? (entry.speedDays / entry.speedUnits).toFixed(1) + " days" : "—";
   const profit = entry => entry.completeSales ? money(entry.profit) : "Pending costs";
@@ -131,8 +154,10 @@ function buildResellerStats(items, sales, options, profitForSale) {
       ["Profit per unit", total.completeUnits ? money(total.profit / total.completeUnits) : "—", "Across sales with complete costs"],
       ["Return on cost", total.cost > 0 ? (total.profit / total.cost * 100).toFixed(1) + "%" : "—", "Known net profit ÷ allocated purchase cost"],
     ];
-    popupSummary.innerHTML = cards.map(([label, value, note]) => '<article><span>' + escape(label) +
-      '</span><strong>' + escape(value) + '</strong><small>' + escape(note) + '</small></article>').join("");
+    popupSummary.innerHTML = cards.map(([label, value, note],index) => '<article><span>' + escape(label) +
+      '</span><strong>' + escape(value) + '</strong><small>' + escape(note) + '</small>' +
+      (index===0?'<button type="button" class="secondary" data-popup-sales>View all sales</button>':'')+'</article>').join("");
+    popupSummary.querySelector("[data-popup-sales]").onclick=()=>{marketplacePopup.close();openSalesPage(popupMarketplace,popupPeriod.value,"home");};
     const best = [...stats.products].sort((a, b) => b.units - a.units || b.revenue - a.revenue).slice(0, 10);
     const quickest = stats.products.filter(entry => entry.speedUnits)
       .sort((a, b) => a.speedDays / a.speedUnits - b.speedDays / b.speedUnits || b.speedUnits - a.speedUnits).slice(0, 10);
@@ -155,10 +180,7 @@ function buildResellerStats(items, sales, options, profitForSale) {
   document.getElementById("kpis").addEventListener("click", event => {
     const card = event.target.closest("[data-marketplace-stats]");
     if (!card) return;
-    popupMarketplace = card.dataset.marketplaceStats;
-    popupPeriod.value = "all";
-    marketplacePopup.showModal();
-    renderMarketplacePopup();
+    openSalesPage(card.dataset.marketplaceStats,"all","home");
   });
   popupPeriod.addEventListener("change", renderMarketplacePopup);
 
@@ -196,7 +218,7 @@ function buildResellerStats(items, sales, options, profitForSale) {
     const periodStats = buildResellerStats(data.items, data.sales, {
       today, days: period.value === "all" ? null : Number(period.value), marketplace: "all",
     }, saleProfit);
-    const platformTotal = name => periodStats.marketplaces.find(entry => entry.name.toLowerCase() === name.toLowerCase()) ||
+    const platformTotal = name => periodStats.marketplaces.find(entry => normalizeSalePlatform(entry.name) === name) ||
       { units: 0, revenue: 0, sales: 0 };
     coverage.textContent = total.sales
       ? number(total.sales) + " recorded sales · Profit available for " + number(total.completeSales) +
@@ -218,8 +240,11 @@ function buildResellerStats(items, sales, options, profitForSale) {
       ["Inventory cost", money(inventoryCost), "Current unsold inventory across all dates"],
       ["Expected sales", money(expectedRevenue), "Current unsold items at their asking price"],
     ];
-    summary.innerHTML = cards.map(([label, value, note]) => '<article><span>' + escape(label) +
-      '</span><strong>' + escape(value) + '</strong><small>' + escape(note) + '</small></article>').join("");
+    summary.innerHTML = cards.map(([label, value, note],index) => {
+      const platform=["eBay","Etsy","Facebook Marketplace"][index];
+      const tag=platform?"button":"article";
+      return '<'+tag+(platform?' type="button" class="stats-drilldown" data-stats-sales="'+escape(platform)+'"':'')+'><span>'+escape(label)+'</span><strong>'+escape(value)+'</strong><small>'+escape(note)+'</small>'+(platform?'<small class="stats-drilldown-hint">View sales →</small>':'')+'</'+tag+'>';
+    }).join("");
 
     const best = stats.products.sort((a, b) => b.units - a.units || b.revenue - a.revenue).slice(0, 10);
     const quickest = stats.products.filter(entry => entry.speedUnits)
@@ -244,21 +269,43 @@ function buildResellerStats(items, sales, options, profitForSale) {
           .map(entry => [new Date(entry.name + "-01T12:00:00").toLocaleDateString(undefined, { month: "short", year: "numeric" }),
             number(entry.units), money(entry.revenue), profit(entry)]));
   }
+  summary.addEventListener("click",event=>{
+    const card=event.target.closest("[data-stats-sales]");
+    if(card)openSalesPage(card.dataset.statsSales,period.value,"stats");
+  });
   function showStatsRoute() {
     const visible = location.hash === "#stats";
+    const scope=statsSalesRoute();
+    const scopeKey=scope?scope.platform+"|"+scope.days:null;
+    const changed=scopeKey!==lastSalesScope;
     page.classList.toggle("hidden", !visible);
-    home.classList.toggle("hidden", visible);
-    document.getElementById("statsLink").setAttribute("aria-current", visible ? "page" : "false");
-    if (visible) {
-      renderStats();
-      document.getElementById("statsTitle").focus({ preventScroll: true });
-      window.scrollTo(0, 0);
+    home.classList.toggle("hidden", visible || !!scope);
+    salesPage.classList.toggle("hidden", !scope);
+    document.getElementById("statsLink").setAttribute("aria-current", visible || scope?.from==="stats" ? "page" : "false");
+    if(scope){
+      if(salesPanel.parentElement!==salesPage)salesPage.append(salesPanel);
+      if(changed)document.getElementById("salesSearchInput").value="";
+      salesPage.querySelector("#marketplaceSalesTitle").textContent=scope.platform+" sales";
+      salesPage.querySelector("#marketplaceSalesBack").href=scope.from==="stats"?"#stats":"#";
+      salesPage.querySelector("#marketplaceSalesBack").textContent=scope.from==="stats"?"← Back to stats":"← Back to home";
+      drillPeriod.value=scope.days===null?"all":String(scope.days);
+      renderSalesHeader(scope);renderSales();
+      if(changed){salesPage.querySelector("#marketplaceSalesTitle").focus({preventScroll:true});window.scrollTo(0,0);}
+    }else{
+      if(salesPanel.parentElement===salesPage){salesHomeMarker.after(salesPanel);document.getElementById("salesSearchInput").value="";renderSales();}
+      if (visible) {
+        renderStats();
+        document.getElementById("statsTitle").focus({ preventScroll: true });
+        window.scrollTo(0, 0);
+      }
     }
+    lastSalesScope=scopeKey;
   }
   const renderApp = render;
   render = function () {
     renderApp();
     if (location.hash === "#stats") renderStats();
+    const scope=statsSalesRoute();if(scope)renderSalesHeader(scope);
     renderMarketplacePopup();
   };
   period.addEventListener("change", renderStats);
