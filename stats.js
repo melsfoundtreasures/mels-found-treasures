@@ -8,7 +8,7 @@ function buildResellerStats(items, sales, options, profitForSale) {
   const marketplaces = new Map();
   const months = new Map();
   const totals = {
-    sales: 0, units: 0, revenue: 0, profit: 0, cost: 0, completeSales: 0,
+    sales: 0, units: 0, revenue: 0, profit: 0, cost: 0, etsyAds: 0, etsyAdsKnown: 0, etsySales: 0, completeSales: 0,
     completeUnits: 0, completeRevenue: 0, speedUnits: 0, speedDays: 0, invalidDates: 0,
   };
 
@@ -48,6 +48,7 @@ function buildResellerStats(items, sales, options, profitForSale) {
     totals.sales++;
     totals.units += quantity;
     totals.revenue += revenue;
+    if (marketplace.toLowerCase() === 'etsy') { totals.etsySales++; if (sale.etsyAdBreakdown && Number.isFinite(sale.etsyAdBreakdown.advertising)) { totals.etsyAds += sale.etsyAdBreakdown.advertising; totals.etsyAdsKnown++; } }
     if (complete) {
       totals.profit += profit;
       totals.cost += Number(sale.purchaseCostAllocated);
@@ -149,6 +150,7 @@ function buildResellerStats(items, sales, options, profitForSale) {
     const cards = [
       ["Total sales", money(total.revenue), "Item revenue, excluding shipping and tax"],
       ["Units sold", number(total.units), number(total.sales) + " sale records"],
+      ...(total.etsySales ? [["Etsy Offsite Ads", total.etsyAdsKnown ? money(total.etsyAds) : "Unavailable", number(total.etsyAdsKnown) + " of " + number(total.etsySales) + " Etsy sales with verified fee breakdowns; included in platform fees"]] : []),
       ["Known net profit", total.completeSales ? money(total.profit) : "Pending costs", "After purchase cost, shipping, and recorded fees"],
       ["Average time to sell", days(total), "Listing date to sale, weighted by units"],
       ["Profit per unit", total.completeUnits ? money(total.profit / total.completeUnits) : "—", "Across sales with complete costs"],
@@ -232,6 +234,7 @@ function buildResellerStats(items, sales, options, profitForSale) {
           number(platform.units) + " units · " + number(platform.sales) + " sale records · Selected date range, item revenue"];
       }),
       ["Units sold", number(total.units), number(total.sales) + " sale records"],
+      ...(total.etsySales ? [["Etsy Offsite Ads", total.etsyAdsKnown ? money(total.etsyAds) : "Unavailable", number(total.etsyAdsKnown) + " of " + number(total.etsySales) + " Etsy sales with verified fee breakdowns; included in platform fees"]] : []),
       ["Product revenue", money(total.revenue), "Item sale prices, excluding shipping and tax"],
       ["Known net profit", total.completeSales ? money(total.profit) : "Pending costs", "After purchase cost, shipping, and recorded fees"],
       ["Average time to sell", days(total), "From listing date to sale, weighted by units"],
