@@ -261,7 +261,7 @@ button.costs-need-update{background:#b91c1c;color:#fff;border:1px solid #f87171}
         <label>Quantity sold<input name="quantity" type="number" min="1" step="1" value="1" required></label><label>Default price per unit ($)<input name="pricePerItem" type="number" min="0" step="any" required></label><label>Total sale price ($)<input name="salePrice" type="number" min="0" step="0.01" required></label><label>Cost of Goods per unit ($)<input name="costOfGoods" id="saleCostOfGoods" type="number" min="0" step="any" aria-describedby="saleCostOfGoodsHint"></label><p id="saleCostOfGoodsHint" class="muted"></p><p id="saleQuantityHint"></p><div id="saleUnitPriceEditor" style="grid-column:1/-1" hidden><h3>Price for each unit</h3><p class="muted">Each unit starts at the default price. Edit any price below. Changing the default price resets every unit.</p><div id="saleUnitPriceRows" class="form-grid two"></div><div style="display:flex;gap:12px;align-items:center"><button type="button" class="secondary" id="saleUnitPricePrevious">Previous units</button><span id="saleUnitPricePage"></span><button type="button" class="secondary" id="saleUnitPriceNext">Next units</button></div><p id="saleUnitPriceError" role="alert"></p></div><p id="saleProfitPreview"></p>
         <label>Shipping charged ($)<input name="shippingCharged" type="number" min="0" step="0.01" value="0" /></label>
         <label>Actual shipping cost ($)<input name="shippingCost" type="number" min="0" step="0.01" value="0" /></label>
-        <label>Platform fees ($)<input name="fees" type="number" min="0" step="0.01" value="0" /></label>
+        <label>Platform fees ($)<input name="fees" type="number" min="0" step="0.01" value="0" /></label><p id="etsyAdBreakdown" class="muted" style="grid-column:1/-1" hidden></p>
         <label>Other costs ($)<input name="otherCosts" type="number" min="0" step="0.01" value="0" /></label>
         <label>Sold on<select name="marketplace" id="saleMarketplace" required><option value="">Choose platform</option><option>eBay</option><option>Etsy</option><option>Facebook Marketplace</option><option>Poshmark</option></select></label><label>Sale date<input name="saleDate" type="date" required /></label>
       </div>
@@ -334,7 +334,9 @@ function toInventory(i){
  purchase_date:i.purchaseDate||null,purchase_location:i.source||'',asking_price:Number(i.expectedPrice||0),quantity:Number(i.quantity??1),quantity_remaining:rawItems.get(i.id)?.quantity_remaining??Number(i.quantity??1),
  status:({unlisted:'Unlisted',listed:'Listed',sold:'Sold'})[i.status],notes:JSON.stringify({reseller_import_v1:m}),created_at:i.createdAt};
 }
-function fromSale(s){let financialsPending=false;try{const m=JSON.parse(s.notes||'{}');financialsPending=m?.etsy_order_import_v1?.financialsPending===true||m?.ebay_order_import_v1?.financialsPending===true;}catch{}return {financialsPending,id:s.id,itemId:s.inventory_id,marketplace:s.marketplace||'',unitPricing:storedSaleUnitPricing(s),quantity:Number(s.quantity||1),pricePerItem:Number(s.price_per_item??(Number(s.sale_price)/Number(s.quantity||1))),purchaseCostPending:!!s.purchase_cost_pending,purchaseCostAllocated:s.purchase_cost_allocated==null?null:Number(s.purchase_cost_allocated),salePrice:Number(s.sale_price),shippingCharged:Number(s.buyer_shipping_paid||0),shippingCost:Number(s.shipping_cost||0),fees:Number(s.marketplace_fees||0),otherCosts:Number(s.other_fees||0),saleDate:(s.sold_at||'').slice(0,10)};}
+function etsyAdBreakdown(s){try{if(String(s.marketplace).toLowerCase()!=='etsy')return null;const e=JSON.parse(s.notes||'{}')?.etsy_order_import_v1?.order?.expenses;if(e?.feesComplete!==true||!Array.isArray(e.feeBreakdown)||e.fees==null||Math.round(Number(e.fees)*100)!==Math.round(Number(s.marketplace_fees)*100))return null;let cents=0;for(const row of e.feeBreakdown){if(row.type==='offsite_ads_fee'){if(!Number.isFinite(row.amount)||row.amount<0)return null;cents+=Math.round(row.amount*100);}}const total=Math.round(Number(s.marketplace_fees)*100);if(!Number.isSafeInteger(cents)||!Number.isSafeInteger(total)||cents>total)return null;return {advertising:cents/100,regularFees:(total-cents)/100};}catch{return null;}}
+function showEtsyAdBreakdown(s){const el=document.getElementById('etsyAdBreakdown');if(!el)return;el.hidden=!s||String(s.marketplace).toLowerCase()!=='etsy';if(el.hidden){el.textContent='';return;}const a=s.etsyAdBreakdown;el.textContent=a?'Included in platform fees: Etsy selling and processing fees '+money(a.regularFees)+' · Offsite Ads '+money(a.advertising)+'. Not deducted again.':'Etsy advertising breakdown unavailable or fees were manually changed.';}
+function fromSale(s){let financialsPending=false;try{const m=JSON.parse(s.notes||'{}');financialsPending=m?.etsy_order_import_v1?.financialsPending===true||m?.ebay_order_import_v1?.financialsPending===true;}catch{}return {financialsPending,etsyAdBreakdown:etsyAdBreakdown(s),id:s.id,itemId:s.inventory_id,marketplace:s.marketplace||'',unitPricing:storedSaleUnitPricing(s),quantity:Number(s.quantity||1),pricePerItem:Number(s.price_per_item??(Number(s.sale_price)/Number(s.quantity||1))),purchaseCostPending:!!s.purchase_cost_pending,purchaseCostAllocated:s.purchase_cost_allocated==null?null:Number(s.purchase_cost_allocated),salePrice:Number(s.sale_price),shippingCharged:Number(s.buyer_shipping_paid||0),shippingCost:Number(s.shipping_cost||0),fees:Number(s.marketplace_fees||0),otherCosts:Number(s.other_fees||0),saleDate:(s.sold_at||'').slice(0,10)};}
 function toSale(s){return {id:s.id,user_id:session.user.id,inventory_id:s.itemId,marketplace:s.marketplace||data.items.find(i=>i.id===s.itemId)?.marketplace||null,sold_at:s.saleDate+'T00:00:00Z',quantity:1,sale_price:s.salePrice,buyer_shipping_paid:s.shippingCharged,shipping_cost:s.shippingCost,marketplace_fees:s.fees,other_fees:s.otherCosts,notes:JSON.stringify({reseller_import_v1:s})};}
 function setDriveStatus(text,state=''){const el=document.getElementById('driveStatus');el.textContent=text;el.className='drive-status '+state;}
 function cloudMode(){return false;} // No Google Apps Script or automatic Drive migration.
@@ -536,7 +538,7 @@ function renderSales(){
  if(!sales.length){list.innerHTML='<div class="muted">'+(scoped.length?'No sales match your search.':scope?'No sales for this marketplace and period.':'No sales recorded yet.')+'</div>';return;}
  list.innerHTML=sales.map(s=>{
   const i=data.items.find(i=>i.id===s.itemId),p=saleProfit(s,i);
-  return `<article class="sale-card" data-sale-id="${escapeHtml(s.id)}" role="button" tabindex="0" aria-label="Edit sale for ${escapeHtml(i?.title||'item')}"><div class="thumb" data-sales-thumbnail-id="${escapeHtml(s.itemId)}">Sold</div><div><h3>${escapeHtml(i?.title||'Unknown item')}</h3><div class="meta"><span>${escapeHtml(s.saleDate)}</span><span>Sold ${money(s.salePrice)}</span>${s.marketplace?`<span>${escapeHtml(s.marketplace)}</span>`:''}<span>Edit sale</span></div></div><div class="item-side"><div class="${saleNeedsCOG(s)?'loss':p>=0?'profit':'loss'}">${s.financialsPending?'Review '+escapeHtml(s.marketplace||'marketplace')+' fees / postage':saleNeedsCOG(s)?'Missing COG — tap to enter':money(p)+' profit'}</div></div></article>`;
+  return `<article class="sale-card" data-sale-id="${escapeHtml(s.id)}" role="button" tabindex="0" aria-label="Edit sale for ${escapeHtml(i?.title||'item')}"><div class="thumb" data-sales-thumbnail-id="${escapeHtml(s.itemId)}">Sold</div><div><h3>${escapeHtml(i?.title||'Unknown item')}</h3><div class="meta"><span>${escapeHtml(s.saleDate)}</span><span>Sold ${money(s.salePrice)}</span>${s.marketplace?`<span>${escapeHtml(s.marketplace)}</span>`:''}${s.etsyAdBreakdown&&s.etsyAdBreakdown.advertising>0?`<span>Offsite Ads ${money(s.etsyAdBreakdown.advertising)}</span>`:''}<span>Edit sale</span></div></div><div class="item-side"><div class="${saleNeedsCOG(s)?'loss':p>=0?'profit':'loss'}">${s.financialsPending?'Review '+escapeHtml(s.marketplace||'marketplace')+' fees / postage':saleNeedsCOG(s)?'Missing COG — tap to enter':money(p)+' profit'}</div></div></article>`;
  }).join('');
  list.querySelectorAll('[data-sale-id]').forEach(card=>{
   card.onclick=()=>openEditSale(card.dataset.saleId);
@@ -546,7 +548,7 @@ function renderSales(){
 }
 function openSale(itemId=null){
  if(!ready||saving)return toast('Wait for the current sync');
- editingSaleId=null;const f=document.getElementById('saleForm');f.reset();
+ editingSaleId=null;const f=document.getElementById('saleForm');f.reset();showEtsyAdBreakdown(null);
  f.elements.itemId.disabled=false;f.elements.saleDate.value=nowISO();populateSaleSelect(itemId);
  if(itemId){const item=data.items.find(i=>i.id===itemId);if(item)f.elements.salePrice.value=item.expectedPrice||'';}
  document.getElementById('saleDialogTitle').textContent='Record Sale';
@@ -555,7 +557,7 @@ function openSale(itemId=null){
 function openEditSale(saleId){
  if(!ready||saving)return toast('Wait for the current sync');
  const sale=data.sales.find(s=>s.id===saleId);if(!sale)return;
- editingSaleId=sale.id;const f=document.getElementById('saleForm');f.reset();populateSaleSelect(sale.itemId);
+ editingSaleId=sale.id;const f=document.getElementById('saleForm');f.reset();showEtsyAdBreakdown(sale);populateSaleSelect(sale.itemId);
  f.elements.itemId.value=sale.itemId;f.elements.itemId.disabled=true;
  for(const key of ['salePrice','shippingCharged','shippingCost','fees','otherCosts','saleDate'])f.elements[key].value=sale[key]??'';
  document.getElementById('saleDialogTitle').textContent='Edit Sale';
@@ -1306,7 +1308,7 @@ handlePlatformListingFile=async function(file){
 <link rel="stylesheet" href="./app-theme.css?v=all-pages-1">
 <script src="./marketplace-forms.js?v=etsy-restore-9"></script>
 <script src="./ebay-cost-labels.js?v=ebay-shared-fields-2"></script>
-<script src="./stats.js?v=marketplace-sales-drilldown-1"></script>
+<script src="./stats.js?v=etsy-offsite-ads-1"></script>
 <script>
 (()=>{const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Connect eBay Account';const status=document.createElement('span');status.className='muted';const anchor=document.getElementById('driveSyncBtn');anchor.after(b,status);
 async function call(action){if(!session?.access_token)throw Error('Sign in to Found Treasures first');return request('/functions/v1/ebay-oauth',{method:'POST',body:JSON.stringify({action})});}
