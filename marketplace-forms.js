@@ -236,8 +236,8 @@
     }
     if(reset){for(const suffix of ['Title','Description','Price','Category'])draftFlags[key+suffix]=false;storeFlags();}
     if(!reset && key==='etsy'){
-      form.elements.etsyDraftTags.value=item.etsyDraftTags||'';
-      const defaults={WhoMade:'',WhatIs:'',WhenMade:'',Materials:'',ListingType:'Physical Item',Quantity:Math.max(1,Number(item.quantityRemaining??1)),Color:'',Style:'',Occasion:'',OtherSpecifics:'',ShippingProfile:'',ProcessingProfile:'',WeightLb:listingSharedValue(item,'WeightLb'),WeightOz:listingSharedValue(item,'WeightOz'),LengthIn:listingSharedValue(item,'LengthIn'),WidthIn:listingSharedValue(item,'WidthIn'),HeightIn:listingSharedValue(item,'HeightIn'),ReturnPolicy:'',Renewal:'',ListingState:'Draft',Personalization:'Off',PersonalizationInstructions:''};
+      form.elements.etsyDraftTags.value=item.etsyDraftTags??listingSharedValue(item,'Tags');
+      const defaults={WhoMade:'',WhatIs:'',WhenMade:'',Materials:listingSharedValue(item,'Material'),ListingType:'Physical Item',Quantity:Math.max(1,Number(item.quantityRemaining??1)),Color:listingSharedValue(item,'Color'),Style:'',Occasion:'',OtherSpecifics:[['Brand',listingSharedValue(item,'Brand')],['Type',listingSharedValue(item,'Type')],['Model',listingSharedValue(item,'Model')]].filter(x=>x[1]).map(x=>x.join(': ')).join('\n'),ShippingProfile:'',ProcessingProfile:'',WeightLb:listingSharedValue(item,'WeightLb'),WeightOz:listingSharedValue(item,'WeightOz'),LengthIn:listingSharedValue(item,'LengthIn'),WidthIn:listingSharedValue(item,'WidthIn'),HeightIn:listingSharedValue(item,'HeightIn'),ReturnPolicy:'',Renewal:'',ListingState:'Draft',Personalization:'Off',PersonalizationInstructions:''};
       for(const [name,fallback] of Object.entries(defaults)){const input=form.elements['etsy'+name];const value=item['etsy'+name]??fallback;if(input.tagName==='SELECT'&&value&&![...input.options].some(o=>o.value===String(value))){const o=document.createElement('option');o.value=value;o.textContent=value;input.append(o);}input.value=value;}
       panels.etsy.refreshEtsyPersonalization();
     }
