@@ -162,6 +162,30 @@
         const skuHint=document.createElement('small');skuHint.textContent='Saved with the eBay draft. Your inventory SKU stays unchanged.';excludedLabel.append(skuHint);
         const category=fields.querySelector('[name="ebayCategory"]');category.closest('label').firstChild.textContent='Category *';category.closest('label').classList.add('marketplace-wide');category.setAttribute('aria-required','true');category.setAttribute('list','ebayCategoryChoices');category.placeholder='Choose or type the full category path';
         const categories=document.createElement('datalist');categories.id='ebayCategoryChoices';category.closest('label').append(categories);
+        const categoryId=document.createElement('input');categoryId.type='hidden';categoryId.name='ebayCategoryId';category.closest('label').append(categoryId);
+        const lookup=document.createElement('button');lookup.type='button';lookup.className='secondary';lookup.textContent='Find official eBay categories';
+        const results=document.createElement('select');results.hidden=true;
+        const categoryStatus=document.createElement('small');categoryStatus.setAttribute('aria-live','polite');
+        const aspects=document.createElement('div');aspects.className='marketplace-wide';
+        category.closest('label').append(lookup,results,categoryStatus,aspects);
+        let lookupGeneration=0;
+        async function loadAspects(id){
+          const generation=++lookupGeneration;aspects.replaceChildren();if(!id)return;
+          try{const v=await request('/functions/v1/ebay-oauth?category='+encodeURIComponent(id),{method:'POST',body:JSON.stringify({action:'category-aspects'})});if(generation!==lookupGeneration)return;
+          const required=(v.aspects||[]).filter(a=>a.aspectConstraint?.aspectRequired);
+          const h=document.createElement('strong');h.textContent='Required eBay item specifics';aspects.append(h);
+          for(const a of required){const p=document.createElement('p');p.textContent=a.localizedAspectName+(a.aspectValues?.length?' (e.g. '+a.aspectValues.slice(0,5).map(x=>x.localizedValue).join(', ')+')':'');aspects.append(p);}
+          categoryStatus.textContent='Official category ID: '+id+' · '+required.length+' required specifics. Review these before listing.';
+          }catch(e){if(generation===lookupGeneration)categoryStatus.textContent='Category specifics unavailable: '+e.message;}
+        }
+        lookup.onclick=async()=>{const q=(category.value||title.value).trim();if(!q)return;const generation=++lookupGeneration;lookup.disabled=true;categoryStatus.textContent='Searching eBay…';try{
+          const v=await request('/functions/v1/ebay-oauth?q='+encodeURIComponent(q.slice(0,200)),{method:'POST',body:JSON.stringify({action:'category-suggestions'})});if(generation!==lookupGeneration)return;
+          results.replaceChildren(new Option('Choose an official category',''));for(const x of v.categorySuggestions||[]){const id=String(x.category?.categoryId||'');if(!id)continue;const path=[...(x.categoryTreeNodeAncestors||[])].reverse().map(a=>a.categoryName).concat(x.category.categoryName).filter(Boolean).join(' > ');const o=new Option(path,id);results.append(o);}results.hidden=false;categoryStatus.textContent=results.options.length-1+' official suggestions.';
+        }catch(e){if(generation===lookupGeneration)categoryStatus.textContent=e.message;}finally{lookup.disabled=false;}};
+        results.onchange=()=>{if(!results.value)return;category.value=results.selectedOptions[0].textContent;categoryId.value=results.value;category.dispatchEvent(new Event('change',{bubbles:true}));categoryId.value=results.value;loadAspects(categoryId.value);};
+        category.addEventListener('input',()=>{categoryId.value='';++lookupGeneration;aspects.replaceChildren();categoryStatus.textContent='Choose an official category to verify.';});
+        panel.loadOfficialCategory=(item)=>{++lookupGeneration;results.hidden=true;aspects.replaceChildren();categoryId.value=item.ebayCategoryId||item.ebayImportedDetails?.categoryId||'';if(categoryId.value){categoryStatus.textContent='Imported eBay category ID: '+categoryId.value;loadAspects(categoryId.value);}else categoryStatus.textContent='Find an official category to verify.';};
+
         // Keep the screenshot's sequence; retain existing price and condition fields below it.
         fields.prepend(title.closest('label'),description.closest('label'),...extra,excludedLabel,category.closest('label'));
         const ebayField=(name,caption,type='text',choices=[])=>{
@@ -245,7 +269,7 @@
     if(key==='ebay'){
       if(!reset)for(const [name,fallback] of [['Brand',item.brand||''],['Color',item.color||''],['Sku',item.sku||''],['Quantity',Math.max(1,Number(item.quantityRemaining??1))],['ExcludeSku','false'],['Type',''],['ConditionDescription',''],['Model',''],['Material',''],['Mpn',''],['Upc',''],['OtherSpecifics',''],['ShippingPolicy',''],['PaymentPolicy',''],['ReturnPolicy',''],['ShippingPolicyDetails',''],['PaymentPolicyDetails',''],['ReturnPolicyDetails',''],['Country','United States'],['LocationDescription',''],['ShippingZip',''],['WeightLb',''],['WeightOz',''],['LengthIn',''],['WidthIn',''],['HeightIn',''],['PricingFormat','Fixed Price'],['StartingBid','']])
         form.elements['ebay'+name].value=LISTING_FIELD_KEYS[name]?listingDraftValue(item,'ebay',name,draftFlags):(item['ebay'+name]??fallback);
-      const ebayPanel=document.getElementById('marketplace-ebay');ebayPanel.updateEbayDuration(reset?form.elements.ebayDuration.value:listingDraftValue(item,'ebay','Duration',draftFlags));ebayPanel.refreshEbayAuction();
+      const ebayPanel=document.getElementById('marketplace-ebay');if(!reset)ebayPanel.loadOfficialCategory(item);ebayPanel.updateEbayDuration(reset?form.elements.ebayDuration.value:listingDraftValue(item,'ebay','Duration',draftFlags));ebayPanel.refreshEbayAuction();
       const excluded=form.elements.ebayExcludeSku.value;
       document.querySelector('[data-ebay-exclude-sku]').checked=excluded===true||excluded==='true'||excluded==='on';
       document.getElementById('ebayTitleCount').textContent=form.elements.ebayTitle.value.length+' / 80 characters';
