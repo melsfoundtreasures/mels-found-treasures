@@ -1426,5 +1426,104 @@ for(const [k,v] of changes){const row=document.createElement('p');row.textConten
 if(changes.length){const a=document.createElement('button');a.type='button';a.className='primary';a.textContent='Apply updates to form';a.onclick=()=>{if(!current()||saving)return;for(const [k,v] of changes)f.elements[k].value=k==='saleDate'?v:v.toFixed(2);if(changes.some(([k])=>k==='salePrice')){salePriceSource='total';saleUnitPricing=null;}refreshSaleCalculation();review.replaceChildren();msg.textContent='Review the updated form and select Save Changes. '+notes.join(' ');};review.append(a);}
 }catch(e){if(current())msg.textContent=e.message;}finally{if(current())b.disabled=false;}};
 })();</script>
+<script>
+(()=>{
+ const panel=document.getElementById('marketplace-ebay'), form=document.getElementById('itemForm');
+ if(!panel||!form)return;
+ const note=panel.querySelector('.marketplace-form-note');
+ if(note)note.textContent='Save Item saves a local draft in Reseller. Update listing on eBay reviews and sends selected changes to your existing live listing.';
+ const make=(tag,text,cls)=>{const el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;};
+ const button=make('button','Update listing on eBay','primary');button.type='button';button.style.margin='0 0 12px';if(note)note.after(button);else panel.prepend(button);
+ const val=s=>String(form.elements['ebay'+s]?.value??'').trim();
+ const call=(body)=>request('/functions/v1/ebay-revise',{method:'POST',body:JSON.stringify(body)});
+ const norm=s=>String(s??'').replace(/\s+/g,' ').trim();
+ const view=v=>Array.isArray(v)?v.join(' | '):String(v??'');
+ function differences(live){
+  const fields=[], add=(key,label,current,proposed,allow=true)=>{
+   if(!allow||proposed===''||proposed==null)return;
+   if(key==='price'||key==='quantity'){if(Number(current)===Number(proposed))return;}
+   else if(norm(view(current))===norm(view(proposed)))return;
+   fields.push({key,label,current,proposed});
+  };
+  add('title','Title',live.title,val('Title'));
+  add('price','Price ($)',live.price,val('Price'),!live.priceLocked);
+  add('description','Description (plain text)',live.description,val('Description'));
+  add('conditionDescription','Condition description',live.conditionDescription,val('ConditionDescription'));
+  add('sku','eBay SKU',live.sku,val('Sku'),val('ExcludeSku')!=='true');
+  const qty=val('Quantity');
+  if(qty!==''&&Number.isSafeInteger(Number(qty))&&Number(qty)>0&&Number.isSafeInteger(live.stock)&&Number(qty)<=live.stock)add('quantity','Available quantity',live.quantity,Number(qty));
+  const actual=new Map((live.specifics||[]).map(s=>[s.name.toLowerCase(),s]));
+  const proposed=new Map();
+  function specific(name,value,fromDedicated=false){
+   name=name.trim();value=value.trim();if(!name||!value)return;
+   const key=name.toLowerCase(),old=actual.get(key);
+   if(old&&(norm(old.values.join(', '))===norm(value)||norm(old.values.join(' | '))===norm(value)))return;
+   if(fromDedicated&&old&&norm(old.values[0])===norm(value)&&old.values.length===1)return;
+   const values=value.split('|').map(s=>s.trim()).filter(Boolean);
+   if(values.length)proposed.set(key,{name:old?.name||name,values});
+  }
+  for(const line of val('OtherSpecifics').split(/\r?\n/)){const ix=line.indexOf(':');if(ix>0)specific(line.slice(0,ix),line.slice(ix+1));}
+  for(const [suffix,name] of [['Brand','Brand'],['Color','Color'],['Type','Type'],['Model','Model'],['Material','Material'],['Mpn','MPN'],['Upc','UPC']])specific(name,val(suffix),true);
+  for(const [k,p] of proposed)add('specifics',p.name,actual.get(k)?.values||[],p.values);
+  return fields;
+ }
+ button.onclick=async()=>{
+  if(!ready||saving)return alert('Wait for inventory to finish loading or saving.');
+  const inv=editingId, row=rawItems.get(inv);
+  if(!row||String(row.status).toLowerCase()!=='listed'||!ebayListingId(row))return alert('Open an existing inventory item that is linked to an active eBay listing.');
+  button.disabled=true;button.textContent='Checking live eBay listing…';
+  try{
+   const r=await call({action:'inspect',inventoryId:inv});
+   if(editingId!==inv)return;
+   if(!r?.live||!r?.revision)throw Error('eBay returned an incomplete listing.');
+   const live=r.live, changes=differences(live);
+   const d=make('dialog');d.style.cssText='width:min(680px,calc(100% - 24px));max-height:88dvh;overflow:auto;padding:20px;border-radius:18px;color:var(--text);background:var(--panel);border:1px solid var(--line)';
+   const h=make('h2','Review eBay listing update');h.style.marginTop='0';d.append(h,make('p','Select only the changes you want to send. Unchecked fields will stay as they are on eBay.'));
+   const a=make('a','View live listing #'+live.listingId);a.href='https://www.ebay.com/itm/'+encodeURIComponent(live.listingId);a.target='_blank';a.rel='noopener noreferrer';a.style.color='#86efac';d.append(a);
+   const limitations=make('p','This update supports title, price, description, condition description, SKU, quantity and item specifics. Category, condition selection, photo changes, policy changes and clearing existing values must be done on eBay. Description changes replace existing formatting with plain text. Separate item-specific values with |.','muted');
+   limitations.style.fontSize='0.88em';d.append(limitations);
+   if(live.priceLocked)d.append(make('p','Price is protected because this listing uses automatic Best Offer thresholds. Change the price on eBay.','muted'));
+   if(val('Quantity')&&Number(live.quantity)!==Number(val('Quantity'))&&(!Number.isSafeInteger(live.stock)||Number(val('Quantity'))>live.stock||Number(val('Quantity'))<1))d.append(make('p','Quantity cannot be updated until the requested amount is within your saved inventory stock.','muted'));
+   if(!changes.length)d.append(make('p','No supported changes found. Edit the eBay form and reopen this review.'));
+   for(const c of changes){
+    const label=make('label');label.style.cssText='display:block;border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0;cursor:pointer';
+    const heading=make('div');heading.style.cssText='display:flex;gap:10px;align-items:center;font-weight:700';
+    const check=make('input');check.type='checkbox';check.style.cssText='width:20px;height:20px;flex:none;margin:0';c.check=check;heading.append(check,make('span',c.label));label.append(heading);
+    for(const [caption,value] of [['On eBay',c.current],['Send to eBay',c.proposed]]){
+     const sub=make('div',caption,'muted');sub.style.cssText='font-size:.8em;margin-top:9px;font-weight:600';
+     const content=make('div',view(value)||'(empty)');content.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:145px;overflow:auto;padding:5px 0';label.append(sub,content);
+    }
+    d.append(label);
+   }
+   const status=make('p','');status.setAttribute('role','status');status.style.whiteSpace='pre-wrap';d.append(status);
+   const actions=make('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;position:sticky;bottom:0;background:var(--panel);padding:10px 0 2px';
+   const submit=make('button','Confirm update on eBay','primary'),close=make('button','Close','secondary');
+   submit.type=close.type='button';actions.append(submit,close);d.append(actions);
+   let busy=false,finished=false;
+   const render=()=>{const n=changes.filter(c=>c.check.checked).length;submit.disabled=busy||finished||n===0;submit.textContent=busy?'Sending to eBay…':finished?'Review closed for sending':n?'Confirm update on eBay ('+n+')':'Confirm update on eBay';close.disabled=busy;};
+   for(const c of changes)c.check.onchange=render;
+   close.onclick=()=>d.close();d.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+   d.addEventListener('close',()=>d.remove());
+   submit.onclick=async()=>{
+    if(busy||finished||editingId!==inv)return;
+    const selected=changes.filter(c=>c.check.checked);if(!selected.length)return;
+    if(!confirm('Send '+selected.length+' selected change(s) to your live eBay listing?'))return;
+    const payload={};for(const c of selected){if(c.key==='specifics')(payload.specifics??=[]).push({name:c.label,values:c.proposed});else payload[c.key]=c.proposed;}
+    busy=true;for(const c of changes)c.check.disabled=true;status.textContent='Waiting for eBay to confirm the revision…';render();
+    try{
+     const result=await call({action:'apply',inventoryId:inv,revision:r.revision,changes:payload});
+     if(result?.updated!==true)throw Error('eBay did not confirm the update. Check the live listing before retrying.');
+     finished=true;status.textContent=result.message+(result.warnings?.length?'\n\n'+result.warnings.join('\n'):'')+'\nClose this item and refresh inventory after the server finishes.';
+    }catch(e){finished=true;status.textContent='Update not confirmed: '+e.message+'\nClose this review and check the live listing before retrying.';}
+    finally{busy=false;render();}
+   };
+   render();document.body.append(d);
+   try{d.showModal();}catch(e){d.remove();throw e;}
+  }catch(e){alert('Could not review the eBay listing: '+e.message);}
+  finally{button.disabled=false;button.textContent='Update listing on eBay';}
+ };
+})();
+
+</script>
 </body>
 </html>
