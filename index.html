@@ -211,9 +211,9 @@ button.costs-need-update{background:#b91c1c;color:#fff;border:1px solid #f87171}
         <div class="photo-section-head">
           <div>
             <strong>Item photos</strong>
-            <div class="muted photo-help">Choose up to 8 pictures from your phone or take a new one.</div>
+            <div class="muted photo-help">Choose up to 24 pictures from your phone or take a new one.</div>
           </div>
-          <span id="photoCount" class="photo-count">0 / 8</span>
+          <span id="photoCount" class="photo-count">0 / 24</span>
         </div>
         <div class="photo-preview-grid" id="photoPreview"><div class="photo-empty">No photos yet</div></div>
         <div class="photo-actions">
@@ -306,7 +306,7 @@ let workingPhotos=[];
 let localUpdatedAt=Number(localStorage.getItem(UPDATED_KEY)||0);
 let cloudSaveTimer=null;
 let cloudBusy=false;
-const MAX_PHOTOS=8;
+const MAX_PHOTOS=24;
 
 const BUNDLED_THUMBNAILS={};
 const BUNDLED_DRIVE_PHOTOS=[];
@@ -806,7 +806,7 @@ document.getElementById('saleDialog').addEventListener('close',()=>{inventorySal
 document.getElementById('saleItemSelect').addEventListener('change',e=>showSaleCustomSku(e.target.value,editingSaleId));
 
 document.getElementById('itemForm').addEventListener('submit',async e=>{
-  e.preventDefault();const form=e.currentTarget;const submitBtn=form.querySelector('button[type="submit"]');submitBtn.disabled=true;
+  e.preventDefault();if(photoSelectionBusy)return toast('Wait for the selected photos to finish adding');const form=e.currentTarget;const submitBtn=form.querySelector('button[type="submit"]');submitBtn.disabled=true;
   try{
     const fd=new FormData(form);const obj=Object.fromEntries(fd.entries());['cost','expectedPrice','shippingEstimate','activeCount','soldCount'].forEach(k=>obj[k]=Number(obj[k]||0));
     const wasEditing=!!editingId;const previous=wasEditing?data.items.find(i=>i.id===editingId):null;const previousStatus=previous?.status||null;const itemId=editingId||uid();obj.id=itemId;validateStockForm(obj,previous,data.sales);
@@ -838,12 +838,27 @@ document.getElementById('deleteItemBtn').onclick=async()=>{
 async function compressPhoto(file){
   return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=reject;reader.onload=()=>{const img=new Image();img.onerror=reject;img.onload=()=>{const canvas=document.createElement('canvas');const max=1000;const scale=Math.min(1,max/Math.max(img.width,img.height));canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL('image/jpeg',.68));};img.src=reader.result;};reader.readAsDataURL(file);});
 }
+let photoSelectionBusy=false;
 async function addPhotoFiles(files){
-  const available=MAX_PHOTOS-workingPhotos.length-storedItemPhotos().length;if(available<=0){toast(`Maximum ${MAX_PHOTOS} photos per item`);return;}
-  const selected=[...files].slice(0,available).filter(f=>f.type.startsWith('image/'));
-  for(const file of selected){try{const full=await compressPhoto(file);workingPhotos.push({id:null,data:full,thumb:''});}catch{toast('One photo could not be added');}}
-  renderPhotoPreview();
-  if(files.length>available)toast(`Added ${available}. Maximum is ${MAX_PHOTOS} photos.`);
+  if(photoSelectionBusy){toast('Wait for the current photos to finish adding');return;}
+  const available=MAX_PHOTOS-workingPhotos.length-storedItemPhotos().length;
+  if(available<=0){toast(`Maximum ${MAX_PHOTOS} photos per item`);return;}
+  const images=[...files].filter(f=>f.type.startsWith('image/'));
+  const selected=images.slice(0,available), draft=workingPhotos, item=editingId;
+  photoSelectionBusy=true;
+  let added=0;
+  try{
+    for(const file of selected){
+      try{
+        const full=await compressPhoto(file);
+        if(workingPhotos!==draft||editingId!==item||!document.getElementById('itemDialog').open)return;
+        if(draft.length+storedItemPhotos().length>=MAX_PHOTOS)break;
+        draft.push({id:null,data:full,thumb:''});added++;
+        renderPhotoPreview();
+      }catch{toast('One photo could not be added');}
+    }
+    if(images.length>available)toast(`Added ${added}. Maximum is ${MAX_PHOTOS} photos.`);
+  }finally{photoSelectionBusy=false;}
 }
 document.getElementById('photoLibraryInput').addEventListener('change',async e=>{await addPhotoFiles(e.target.files||[]);e.target.value='';});
 document.getElementById('photoCameraInput').addEventListener('change',async e=>{await addPhotoFiles(e.target.files||[]);e.target.value='';});
@@ -1176,7 +1191,7 @@ const listingUploadBeforePhotos=handlePlatformListingFile;
 handlePlatformListingFile=async function(file){
  if(uploadPlatform!=='vendoo'||elEbay('vendooUploadMode').value!=='photos')return listingUploadBeforePhotos(file);
  const source=ebayParseCsv(await file.text(),['Images','Title','Sku','Status']);if(source.length>1000)throw Error('Choose at most 1000 records');elEbay('platformFileStatus').textContent='Matching active and sold photos…';
- const [items,photos]=await Promise.all([request('/rest/v1/inventory?user_id=eq.'+TARGET_USER+'&order=id&limit=1000'),request('/rest/v1/item_photos?user_id=eq.'+TARGET_USER+'&limit=1000')]);if(items.length>=1000||photos.length>=1000)throw Error('Account reaches the current record limit');
+ const [items,photos]=await Promise.all([request('/rest/v1/inventory?user_id=eq.'+TARGET_USER+'&order=id&limit=1000'),fetchAllStoredPhotoRows()]);if(items.length>=1000)throw Error('Account reaches the current record limit');
  vendooPhotosPreview=vendooPhotoPlan(source,items,photos);elEbay('vendooPhotosBody').innerHTML=vendooPhotosPreview.map(r=>`<tr><td>${escapeHtml(r.title)}</td><td>${escapeHtml(r.reason)}</td></tr>`).join('');const n=vendooPhotosPreview.filter(r=>r.state==='photo').length;elEbay('vendooPhotosStatus').textContent=n+' empty photo fields can be filled. Other records are kept or listed for review. These new links remain hosted by Vendoo; existing private Supabase copies are kept.';elEbay('vendooPhotosSave').disabled=!n;elEbay('vendooPhotosSave').textContent='Add '+n+' matching photos';elEbay('platformUploadDialog').close();elEbay('vendooPhotosDialog').showModal();
 };
 let vendooPhotosPreview=[],vendooPhotosBusy=false;
@@ -1204,7 +1219,7 @@ const listingUploadBeforeCostFill=handlePlatformListingFile;
 handlePlatformListingFile=async function(file){
  if(uploadPlatform!=='vendoo'||elEbay('vendooUploadMode').value!=='enrich')return listingUploadBeforeCostFill(file);
  const source=ebayParseCsv(await file.text(),['Title','Sku','Status','Images','Cost of Goods','Quantity Left','Quantity Sold','Price Sold']);if(source.length>1000)throw Error('Choose at most 1000 source rows');elEbay('platformFileStatus').textContent='Matching missing photos and purchase costs…';
- const [items,photos,sales]=await Promise.all([request('/rest/v1/inventory?user_id=eq.'+TARGET_USER+'&order=id&limit=1000'),request('/rest/v1/item_photos?user_id=eq.'+TARGET_USER+'&limit=1000'),request('/rest/v1/sales?user_id=eq.'+TARGET_USER+'&limit=1000')]);if(items.length>=1000||photos.length>=1000||sales.length>=1000)throw Error('Account reaches the current record limit');
+ const [items,photos,sales]=await Promise.all([request('/rest/v1/inventory?user_id=eq.'+TARGET_USER+'&order=id&limit=1000'),fetchAllStoredPhotoRows(),request('/rest/v1/sales?user_id=eq.'+TARGET_USER+'&limit=1000')]);if(items.length>=1000||sales.length>=1000)throw Error('Account reaches the current record limit');
  vendooEnrichmentPreview=vendooEnrichmentPlan(source,items,photos,sales);elEbay('vendooEnrichBody').innerHTML=vendooEnrichmentPreview.map(r=>`<tr><td>${escapeHtml(r.title)}</td><td>${escapeHtml(r.reason)}</td></tr>`).join('');const rows=vendooEnrichmentPreview.filter(r=>r.state==='fill'),costs=rows.filter(r=>r.cost!==null).length,images=rows.filter(r=>r.photo!==null).length;elEbay('vendooEnrichStatus').textContent=costs+' missing costs and '+images+' photo fields can be filled. Confirmed costs and existing photos are kept. Multi-unit and ambiguous cost matches are left for manual review. New photo links remain hosted by Vendoo.';elEbay('vendooEnrichSave').disabled=!rows.length;elEbay('vendooEnrichSave').textContent='Fill '+rows.length+' matching records';elEbay('platformUploadDialog').close();elEbay('vendooEnrichDialog').showModal();
 };
 let vendooEnrichmentPreview=[],vendooEnrichmentBusy=false;
