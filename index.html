@@ -1434,6 +1434,7 @@ if(changes.length){const a=document.createElement('button');a.type='button';a.cl
  if(note)note.textContent='Save Item saves a local draft in Reseller. Update listing on eBay reviews and sends selected changes to your existing live listing.';
  const make=(tag,text,cls)=>{const el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;};
  const button=make('button','Update listing on eBay','primary');button.type='button';button.style.margin='0 0 12px';if(note)note.after(button);else panel.prepend(button);
+ const photoButton=make('button','Edit eBay photos','secondary');photoButton.type='button';photoButton.style.margin='0 0 12px 6px';button.after(photoButton);photoButton.onclick=()=>button.click();
  const val=s=>String(form.elements['ebay'+s]?.value??'').trim();
  const call=(body)=>request('/functions/v1/ebay-revise',{method:'POST',body:JSON.stringify(body)});
  const norm=s=>String(s??'').replace(/\s+/g,' ').trim();
@@ -1467,11 +1468,141 @@ if(changes.length){const a=document.createElement('button');a.type='button';a.cl
   for(const [k,p] of proposed)add('specifics',p.name,actual.get(k)?.values||[],p.values);
   return fields;
  }
+ // A photo revision is a separate eBay gallery, not a destructive edit of shared inventory.
+ async function decodeImage(src){
+  const image=new Image();image.decoding='async';return new Promise((res,rej)=>{image.onload=()=>res(image);image.onerror=()=>rej(Error('This image could not be opened. Try a JPG or PNG.'));image.src=src;});
+ }
+ function canvasJPEG(canvas){
+  if(Math.max(canvas.width,canvas.height)<500)throw Error('eBay needs a photo at least 500 pixels on its longest side.');
+  let data=canvas.toDataURL('image/jpeg',.9);
+  if(data.length>5200000)data=canvas.toDataURL('image/jpeg',.75);
+  if(data.length>5200000)throw Error('This photo is too large. Try cropping or reducing its size.');
+  return data;
+ }
+ async function resizedPhoto(src){
+  const img=await decodeImage(src),scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+  const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.naturalWidth*scale));c.height=Math.max(1,Math.round(img.naturalHeight*scale));
+  const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);
+  return canvasJPEG(c);
+ }
+ async function filePhoto(file){const uri=URL.createObjectURL(file);try{return await resizedPhoto(uri);}finally{URL.revokeObjectURL(uri);}}
+ async function photoDialog(src){
+  const img=await decodeImage(src),original=document.createElement('canvas'),max=1600,scale=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));
+  original.width=Math.max(1,Math.round(img.naturalWidth*scale));original.height=Math.max(1,Math.round(img.naturalHeight*scale));
+  const oc=original.getContext('2d');oc.fillStyle='#fff';oc.fillRect(0,0,original.width,original.height);oc.drawImage(img,0,0,original.width,original.height);
+  return new Promise(resolve=>{
+   const d=make('dialog');d.style.cssText='width:min(720px,calc(100% - 18px));max-height:94dvh;overflow:auto;padding:14px;border-radius:16px;background:var(--panel);color:var(--text);border:1px solid var(--line)';
+   const h=make('h2','Edit eBay photo');h.style.marginTop='0';d.append(h,make('p','Drag across the image to select any crop area. The crop is applied when you save.'));
+   const canvas=make('canvas');canvas.style.cssText='display:block;margin:0 auto;max-width:100%;max-height:48dvh;width:auto;height:auto;touch-action:none;cursor:crosshair;background:#000;border:1px solid var(--line)';d.append(canvas);
+   const clean=document.createElement('canvas');let rotation=0,crop=null,start=null,dragging=false,result=null;
+   const controls=make('div');controls.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:12px 0';
+   const btn=(label,fn)=>{const b=make('button',label,'secondary');b.type='button';b.onclick=fn;return b;};
+   const slider=(name,min,max,val)=>{const l=make('label',name);l.style.cssText='display:block;margin:8px 0';const range=make('input');range.type='range';range.min=min;range.max=max;range.value=val;range.style.width='100%';l.append(range);d.append(l);return range;};
+   function draw(){
+    const sideways=rotation%180!==0;
+    clean.width=sideways?original.height:original.width;clean.height=sideways?original.width:original.height;
+    const ctx=clean.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,clean.width,clean.height);ctx.translate(clean.width/2,clean.height/2);ctx.rotate(rotation*Math.PI/180);
+    ctx.filter='brightness('+brightness.value+'%) contrast('+contrast.value+'%)';ctx.drawImage(original,-original.width/2,-original.height/2);
+    canvas.width=clean.width;canvas.height=clean.height;paint();
+   }
+   function paint(){const c=canvas.getContext('2d');c.clearRect(0,0,canvas.width,canvas.height);c.drawImage(clean,0,0);
+    if(crop){const {x,y,w,h}=crop;c.fillStyle='rgba(0,0,0,.48)';c.fillRect(0,0,canvas.width,y);c.fillRect(0,y,x,h);c.fillRect(x+w,y,canvas.width-x-w,h);c.fillRect(0,y+h,canvas.width,canvas.height-y-h);c.strokeStyle='#fff';c.lineWidth=Math.max(2,canvas.width/250);c.strokeRect(x,y,w,h);}
+   }
+   const point=e=>{const b=canvas.getBoundingClientRect();return {x:Math.max(0,Math.min(canvas.width,(e.clientX-b.left)*canvas.width/b.width)),y:Math.max(0,Math.min(canvas.height,(e.clientY-b.top)*canvas.height/b.height))};};
+   canvas.onpointerdown=e=>{if(e.button!==0&&e.pointerType==='mouse')return;e.preventDefault();start=point(e);crop=null;dragging=true;canvas.setPointerCapture(e.pointerId);paint();};
+   canvas.onpointermove=e=>{if(!dragging)return;const p=point(e);crop={x:Math.round(Math.min(p.x,start.x)),y:Math.round(Math.min(p.y,start.y)),w:Math.round(Math.abs(p.x-start.x)),h:Math.round(Math.abs(p.y-start.y))};paint();};
+   canvas.onpointerup=canvas.onpointercancel=()=>{dragging=false;if(crop&&(crop.w<5||crop.h<5))crop=null;paint();};
+   controls.append(btn('Rotate left',()=>{rotation=(rotation+270)%360;crop=null;draw();}),btn('Rotate right',()=>{rotation=(rotation+90)%360;crop=null;draw();}),btn('Clear crop',()=>{crop=null;paint();}),btn('Reset',()=>{rotation=0;crop=null;brightness.value=contrast.value=100;draw();}));
+   d.append(controls);const brightness=slider('Brightness',60,140,100),contrast=slider('Contrast',70,130,100);brightness.oninput=contrast.oninput=draw;
+   const msg=make('p','');msg.setAttribute('role','status');d.append(msg);
+   const bottom=make('div');bottom.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
+   const cancel=btn('Cancel',()=>d.close()),save=btn('Save photo edit',()=>{try{
+    const out=document.createElement('canvas'),r=crop||{x:0,y:0,w:clean.width,h:clean.height};out.width=r.w;out.height=r.h;
+    out.getContext('2d').drawImage(clean,r.x,r.y,r.w,r.h,0,0,r.w,r.h);result=canvasJPEG(out);d.close();
+   }catch(e){msg.textContent=e.message;}});save.className='primary';bottom.append(save,cancel);d.append(bottom);
+   d.addEventListener('close',()=>{d.remove();resolve(result);},{once:true});document.body.append(d);draw();d.showModal();
+  });
+ }
+ function createGallery(live,rev,inv,notify){
+  const original=Array.isArray(live.photos)?live.photos.slice():null;
+  const root=make('section');root.style.cssText='margin:16px 0;border:1px solid var(--line);padding:14px;border-radius:12px';
+  const h=make('h3','eBay listing photos');h.style.marginTop='0';root.append(h);
+  if(!original){root.append(make('p','Photo updates are not available from this server.'));return {root,selected:()=>false,busy:()=>false,lock:()=>{},stage:async()=>[]};}
+  let photos=original.map((url,index)=>({url,index,src:url})),busy=false,locked=false;
+  const help=make('p','First photo is the main listing picture. Add up to 24, crop, rotate, adjust brightness or contrast, reorder, or remove. Your shared inventory photos stay unchanged.','muted');root.append(help);
+  const count=make('p','');count.style.fontWeight='bold';root.append(count);
+  const gallery=make('div');gallery.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:9px';root.append(gallery);
+  const actions=make('div');actions.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:10px';root.append(actions);
+  const btn=(label,fn)=>{const b=make('button',label,'secondary');b.type='button';b.onclick=fn;b.style.cssText='font-size:.83rem;padding:8px;min-height:36px';return b;};
+  const msg=make('p','');msg.setAttribute('role','status');msg.style.fontSize='.9em';root.append(msg);
+  const review=make('label');review.style.cssText='display:flex;gap:8px;align-items:center;font-weight:bold;margin-top:12px';
+  const check=make('input');check.type='checkbox';check.style.cssText='width:20px;height:20px;flex:none;margin:0';review.append(check,make('span','Send this photo gallery to eBay'));root.append(review);review.hidden=true;check.onchange=notify;
+  const changed=()=>photos.length!==original.length||photos.some((p,i)=>p.data||p.url!==original[i]);
+  function render(mark=false){
+   count.textContent=photos.length+' / 24 pictures';gallery.replaceChildren();
+   if(mark&&changed())check.checked=true;
+   review.hidden=!changed();review.style.display=changed()?'flex':'none';if(!changed())check.checked=false;
+   check.disabled=busy||locked||photos.length===0;
+   for(const [i,p] of photos.entries()){
+    const card=make('div');card.style.cssText='border:1px solid var(--line);border-radius:10px;padding:5px;min-width:0;background:var(--bg)';
+    const im=make('img');im.src=p.src;im.alt='Listing photo '+(i+1);im.style.cssText='width:100%;aspect-ratio:1;object-fit:contain;border-radius:6px;background:#111827';
+    const title=make('div',i===0?'Main photo':'Photo '+(i+1));title.style.cssText='font-size:.75rem;font-weight:700;margin:3px 0';card.append(im,title);
+    const bar=make('div');bar.style.cssText='display:flex;gap:3px;flex-wrap:wrap';
+    const move=(j)=>{[photos[i],photos[j]]=[photos[j],photos[i]];render(true);};
+    const left=btn('←',()=>move(i-1)),right=btn('→',()=>move(i+1));left.setAttribute('aria-label','Move photo left');right.setAttribute('aria-label','Move photo right');
+    left.disabled=busy||locked||i===0;right.disabled=busy||locked||i===photos.length-1;
+    const edit=btn('Edit',()=>run(async()=>{
+      let src=p.data;
+      if(!src){const source=await call({action:'read-photo',inventoryId:inv,revision:rev,index:p.index});src=source.data;}
+      const edited=await photoDialog(src);if(edited){photos[i]={src:edited,data:edited};return true;}return false;
+    }));
+    const remove=btn('Remove',()=>{if(photos.length<=1)return;photos.splice(i,1);render(true);});
+    edit.disabled=busy||locked;remove.disabled=busy||locked||photos.length<=1;
+    bar.append(left,right,edit,remove);card.append(bar);gallery.append(card);
+   }
+   if(!photos.length)gallery.append(make('p','Add at least one photo.'));
+   for(const el of actions.querySelectorAll('button,input'))el.disabled=busy||locked||(el.dataset.add==='yes'&&photos.length>=24);
+   notify();
+  }
+  async function run(fn){if(busy||locked)return;const before=photos.map(p=>p.src).join('\n');busy=true;msg.textContent='Working…';render();try{const modified=await fn();msg.textContent='';return modified;}catch(e){msg.textContent=e.message;return false;}finally{busy=false;render(before!==photos.map(p=>p.src).join('\n'));}}
+  const addFiles=async files=>{let fail=0;for(const f of [...files].slice(0,24-photos.length)){try{const data=await filePhoto(f);photos.push({src:data,data});}catch{fail++;}}if(fail)throw Error(fail+' photo(s) could not be added. Check the format and size.');return true;};
+  function fileButton(text,camera){
+   const input=make('input');input.type='file';input.accept='image/*';input.multiple=!camera;if(camera)input.setAttribute('capture','environment');input.hidden=true;input.dataset.add='yes';
+   input.onchange=()=>{const files=[...input.files];input.value='';if(files.length)run(()=>addFiles(files));};
+   const b=btn(text,()=>input.click());b.dataset.add='yes';actions.append(b,input);
+  }
+  fileButton('Choose photos',false);fileButton('Take photo',true);
+  const importBtn=btn('Use inventory photos',()=>run(async()=>{
+   const local=storedItemPhotos().map((p,i)=>({label:'Saved inventory photo '+(i+1),row:p,src:p.url})).concat(workingPhotos.map((p,i)=>({label:'Draft photo '+(i+1),src:photoSrc(p)}))).filter(p=>p.row||p.src);
+   if(!local.length)throw Error('There are no inventory photos on this item.');
+   const pick=make('dialog');pick.style.cssText='width:min(580px,calc(100% - 20px));max-height:88dvh;overflow:auto;background:var(--panel);color:var(--text);padding:16px;border-radius:14px';
+   pick.append(make('h2','Select inventory photos'),make('p','Select only the photos you want to add to eBay. Existing live photos remain in the gallery.'));
+   const list=make('div');list.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px';
+   for(const p of local){const l=make('label');l.style.cssText='display:block;border:1px solid var(--line);padding:8px;border-radius:9px';if(p.src){const im=make('img');im.src=p.src;im.alt=p.label;im.style.cssText='width:100%;aspect-ratio:1;object-fit:contain';l.append(im);}const c=make('input');c.type='checkbox';p.check=c;l.append(c,make('span',p.label));list.append(l);}
+   pick.append(list);let selected=[];const add=btn('Add selected',()=>{selected=local.filter(p=>p.check.checked);if(selected.length>24-photos.length){alert('Choose no more than '+(24-photos.length)+' photos.');return;}pick.close();});
+   pick.append(add,btn('Cancel',()=>pick.close()));await new Promise(resolve=>{pick.addEventListener('close',()=>{pick.remove();resolve();},{once:true});document.body.append(pick);pick.showModal();});
+   let failures=0;for(const p of selected){try{
+    let uri=p.src,objectUrl=null;
+    if(p.row){await ensureSession();const path=p.row.storage_path.split('/').map(encodeURIComponent).join('/');const r=await fetch(SB_URL+'/storage/v1/object/authenticated/'+PHOTO_BUCKET+'/'+path,{headers:{apikey:SB_KEY,Authorization:'Bearer '+session.access_token}});if(!r.ok)throw Error('Cannot read inventory photo');objectUrl=URL.createObjectURL(await r.blob());uri=objectUrl;}
+    try{const data=await resizedPhoto(uri);photos.push({src:data,data});}finally{if(objectUrl)URL.revokeObjectURL(objectUrl);}
+   }catch{failures++;}}
+   if(failures)throw Error(failures+' inventory photo(s) could not be loaded.');
+   return selected.length>0;
+  }));importBtn.dataset.add='yes';actions.append(importBtn,btn('Reset gallery',()=>{if(changed()&&!confirm('Discard all unsent photo changes?'))return;photos=original.map((url,index)=>({url,index,src:url}));render();}));
+  render();
+  return {root,selected:()=>changed()&&check.checked&&photos.length>0,busy:()=>busy,lock(value){locked=value;render();},async stage(progress){
+   const result=[];for(let i=0;i<photos.length;i++){const p=photos[i];if(!p.data){result.push({url:p.url});continue;}
+    if(!p.upload||p.upload.expiry<Date.now()+60000){progress('Uploading photo '+(i+1)+' of '+photos.length+' to eBay. Keep this screen open…');p.upload=await call({action:'upload-photo',inventoryId:inv,revision:rev,photo:p.data});}
+    if(!p.upload?.url||!p.upload?.receipt)throw Error('eBay did not confirm the picture upload.');result.push(p.upload);
+   }return result;
+  }};
+ }
+
  button.onclick=async()=>{
   if(!ready||saving)return alert('Wait for inventory to finish loading or saving.');
   const inv=editingId, row=rawItems.get(inv);
   if(!row||String(row.status).toLowerCase()!=='listed'||!ebayListingId(row))return alert('Open an existing inventory item that is linked to an active eBay listing.');
-  button.disabled=true;button.textContent='Checking live eBay listing…';
+  button.disabled=photoButton.disabled=true;button.textContent='Checking live eBay listing…';
   try{
    const r=await call({action:'inspect',inventoryId:inv});
    if(editingId!==inv)return;
@@ -1480,11 +1611,12 @@ if(changes.length){const a=document.createElement('button');a.type='button';a.cl
    const d=make('dialog');d.style.cssText='width:min(680px,calc(100% - 24px));max-height:88dvh;overflow:auto;padding:20px;border-radius:18px;color:var(--text);background:var(--panel);border:1px solid var(--line)';
    const h=make('h2','Review eBay listing update');h.style.marginTop='0';d.append(h,make('p','Select only the changes you want to send. Unchecked fields will stay as they are on eBay.'));
    const a=make('a','View live listing #'+live.listingId);a.href='https://www.ebay.com/itm/'+encodeURIComponent(live.listingId);a.target='_blank';a.rel='noopener noreferrer';a.style.color='#86efac';d.append(a);
-   const limitations=make('p','This update supports title, price, description, condition description, SKU, quantity and item specifics. Category, condition selection, photo changes, policy changes and clearing existing values must be done on eBay. Description changes replace existing formatting with plain text. Separate item-specific values with |.','muted');
+   const limitations=make('p','This update supports photos, title, price, description, condition description, SKU, quantity and item specifics. Category, condition selection, policy changes and clearing existing values must be done on eBay. Description changes replace existing formatting with plain text. Separate item-specific values with |.','muted');
    limitations.style.fontSize='0.88em';d.append(limitations);
    if(live.priceLocked)d.append(make('p','Price is protected because this listing uses automatic Best Offer thresholds. Change the price on eBay.','muted'));
    if(val('Quantity')&&Number(live.quantity)!==Number(val('Quantity'))&&(!Number.isSafeInteger(live.stock)||Number(val('Quantity'))>live.stock||Number(val('Quantity'))<1))d.append(make('p','Quantity cannot be updated until the requested amount is within your saved inventory stock.','muted'));
-   if(!changes.length)d.append(make('p','No supported changes found. Edit the eBay form and reopen this review.'));
+   let galleryReady=false;const photoGallery=createGallery(live,r.revision,inv,()=>{if(galleryReady)render();});d.append(photoGallery.root);
+   if(!changes.length)d.append(make('p','No text changes found. You can still update the photos above.'));
    for(const c of changes){
     const label=make('label');label.style.cssText='display:block;border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0;cursor:pointer';
     const heading=make('div');heading.style.cssText='display:flex;gap:10px;align-items:center;font-weight:700';
@@ -1500,27 +1632,29 @@ if(changes.length){const a=document.createElement('button');a.type='button';a.cl
    const submit=make('button','Confirm update on eBay','primary'),close=make('button','Close','secondary');
    submit.type=close.type='button';actions.append(submit,close);d.append(actions);
    let busy=false,finished=false;
-   const render=()=>{const n=changes.filter(c=>c.check.checked).length;submit.disabled=busy||finished||n===0;submit.textContent=busy?'Sending to eBay…':finished?'Review closed for sending':n?'Confirm update on eBay ('+n+')':'Confirm update on eBay';close.disabled=busy;};
+   const render=()=>{const n=changes.filter(c=>c.check.checked).length+(photoGallery.selected()?1:0);submit.disabled=busy||finished||photoGallery.busy()||n===0;submit.textContent=busy?'Sending to eBay…':finished?'Review closed for sending':n?'Confirm update on eBay ('+n+')':'Confirm update on eBay';close.disabled=busy||photoGallery.busy();};
    for(const c of changes)c.check.onchange=render;
-   close.onclick=()=>d.close();d.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+   close.onclick=()=>d.close();d.addEventListener('cancel',e=>{if(busy||photoGallery.busy())e.preventDefault();});
    d.addEventListener('close',()=>d.remove());
    submit.onclick=async()=>{
     if(busy||finished||editingId!==inv)return;
-    const selected=changes.filter(c=>c.check.checked);if(!selected.length)return;
-    if(!confirm('Send '+selected.length+' selected change(s) to your live eBay listing?'))return;
+    const selected=changes.filter(c=>c.check.checked),sendPhotos=photoGallery.selected();if(!selected.length&&!sendPhotos)return;
+    if(!confirm('Send '+(selected.length+(sendPhotos?1:0))+' selected change(s) to your live eBay listing?'+(sendPhotos?' The selected gallery replaces the live photo order and contents.':'')))return;
     const payload={};for(const c of selected){if(c.key==='specifics')(payload.specifics??=[]).push({name:c.label,values:c.proposed});else payload[c.key]=c.proposed;}
-    busy=true;for(const c of changes)c.check.disabled=true;status.textContent='Waiting for eBay to confirm the revision…';render();
-    try{
+    busy=true;for(const c of changes)c.check.disabled=true;photoGallery.lock(true);status.textContent='Preparing the eBay update…';render();
+    let submitted=false;try{
+     if(sendPhotos)payload.photos=await photoGallery.stage(message=>status.textContent=message);
+     status.textContent='Waiting for eBay to confirm the revision…';submitted=true;
      const result=await call({action:'apply',inventoryId:inv,revision:r.revision,changes:payload});
      if(result?.updated!==true)throw Error('eBay did not confirm the update. Check the live listing before retrying.');
      finished=true;status.textContent=result.message+(result.warnings?.length?'\n\n'+result.warnings.join('\n'):'')+'\nClose this item and refresh inventory after the server finishes.';
-    }catch(e){finished=true;status.textContent='Update not confirmed: '+e.message+'\nClose this review and check the live listing before retrying.';}
-    finally{busy=false;render();}
+    }catch(e){finished=submitted;status.textContent=submitted?'Update not confirmed: '+e.message+'\nClose this review and check the live listing before retrying.':'Photo upload could not finish: '+e.message+'\nNo listing revision was sent. Your unsent gallery is still here.';}
+    finally{busy=false;if(!finished){photoGallery.lock(false);for(const c of changes)c.check.disabled=false;}render();}
    };
-   render();document.body.append(d);
+   galleryReady=true;render();document.body.append(d);
    try{d.showModal();}catch(e){d.remove();throw e;}
   }catch(e){alert('Could not review the eBay listing: '+e.message);}
-  finally{button.disabled=false;button.textContent='Update listing on eBay';}
+  finally{button.disabled=photoButton.disabled=false;button.textContent='Update listing on eBay';}
  };
 })();
 
