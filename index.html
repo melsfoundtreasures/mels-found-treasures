@@ -1659,5 +1659,95 @@ if(changes.length){const a=document.createElement('button');a.type='button';a.cl
 })();
 
 </script>
+<script>
+(()=>{
+ const panel=document.getElementById('marketplace-ebay'),form=document.getElementById('itemForm'),itemDialog=document.getElementById('itemDialog');
+ if(!panel||!form||!itemDialog)return;
+ const make=(tag,s,cls)=>{const e=document.createElement(tag);if(s!=null)e.textContent=String(s);if(cls)e.className=cls;return e;};
+ const section=make('section');section.id='ebayImportedSnapshot';section.style.cssText='margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:12px';
+ const h=make('h3','Synced eBay details');h.style.marginTop='0';
+ const status=make('p','');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+ const refresh=make('button','Refresh this listing from eBay','secondary');refresh.type='button';
+ const source=make('details');const summary=make('summary','View listing data received from eBay');const body=make('div');source.append(summary,body);section.append(h,status,refresh,source);
+ panel.querySelector('h3')?.after(section);
+ const api=(action,extra={})=>request('/functions/v1/ebay-sync',{method:'POST',body:JSON.stringify({action,...extra})});
+ const actual=()=>{const row=rawItems.get(editingId);if(!row||String(row.status).toLowerCase()!=='listed'||!ebayListingId(row))return null;return row;};
+ const money=v=>v&&v.value!==undefined?[v.currency,v.value].filter(x=>x!==''&&x!=null).join(' '):'';
+ const yn=v=>v===true?'Yes':v===false?'No':'';
+ const val=x=>x==null||x===''?'Not returned by eBay':String(x);
+ function row(label,value,target=body){
+  const r=make('div');r.style.cssText='padding:7px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere';
+  const k=make('strong',label);const v=make('div',val(value));v.style.cssText='white-space:pre-wrap;margin-top:3px;font-size:.92em';r.append(k,v);target.append(r);
+ }
+ function group(label){const heading=make('h4',label);heading.style.margin='14px 0 4px';body.append(heading);}
+ function show(data){
+  body.replaceChildren();if(!data){body.append(make('p','No detailed listing data has been synced yet. Refresh this listing to retrieve it.'));return;}
+  const f=data.formFields||{},l=data.listing||{},p=data.packageDetails||{},ship=data.shipping||{},loc=data.location||{},bo=data.bestOffer||{},policy=data.policies||{};
+  if(data.schemaVersion!==2)body.append(make('p','This is an older import. Refresh the listing to retrieve the additional fields.','muted'));
+  group('Listing');row('Title',data.title||f.Title);row('eBay item number',data.listingId);
+  const a=make('a','View listing on eBay');a.href='https://www.ebay.com/itm/'+encodeURIComponent(data.listingId||'');a.target='_blank';a.rel='noopener noreferrer';body.append(a);
+  row('Category',data.categoryPath);row('Category ID',data.categoryId);if(data.secondaryCategory?.name)row('Secondary category',data.secondaryCategory.name);
+  row('Condition',data.condition);row('Condition description',data.conditionDescription);row('Condition ID',data.conditionId);
+  row('Format and duration',[data.pricingFormat,data.duration].filter(Boolean).join(' · '));row('Price',money(l.currentPrice)||[data.currency,data.price].filter(Boolean).join(' '));
+  if(data.pricingFormat==='Auction'){row('Starting bid',money(l.startingBid));row('Buy It Now price',money(l.buyNow));row('Reserve price',money(l.reservePrice));}
+  row('Available quantity',data.availableQuantity);row('Quantity sold',data.quantitySold);row('Custom SKU',data.sku);row('Started',l.startedAt);if(l.endsAt)row('Ends or renews',l.endsAt);
+  if(l.subtitle)row('Subtitle',l.subtitle);
+  group('Item specifics');for(const specific of data.specifics||[])row(specific.name,(specific.values||[]).join(' | '));
+  if(!data.specifics?.length)row('Item specifics','');
+  if(data.conditionDescriptors?.length)for(const descriptor of data.conditionDescriptors)row('Condition descriptor '+(descriptor.name||''),[...(descriptor.values||[]),descriptor.additionalInfo].filter(Boolean).join(' | '));
+  if(data.product&&Object.keys(data.product).length)for(const [k,v] of Object.entries(data.product))row(k.toUpperCase(),v);
+  group('Shipping and package');row('Location',[loc.description||f.LocationDescription,loc.country||f.Country,loc.postalCode||f.ShippingZip].filter(Boolean).join(' · '));
+  row('Shipping policy',[policy.shippingPolicy,policy.shippingPolicyId?'ID '+policy.shippingPolicyId:''].filter(Boolean).join(' · '));
+  row('Handling time',ship.handlingDays!=null?ship.handlingDays+' business day(s)':'');
+  row('Weight',p.weightLb!=null||p.weightOz!=null?[p.weightLb!=null?p.weightLb+' lb':'',p.weightOz!=null?p.weightOz+' oz':''].filter(Boolean).join(' '):'');
+  row('Dimensions (L × W × H)',[p.lengthIn,p.widthIn,p.heightIn].some(v=>v!=null)?[p.lengthIn,p.widthIn,p.heightIn].map(v=>v??'—').join(' × ')+' in':'');
+  if(p.packageType)row('Package type',p.packageType);
+  if(ship.shippingType)row('Shipping type',ship.shippingType);
+  for(const [label,values] of [['Domestic shipping',ship.domestic],['International shipping',ship.international]]){
+    if(!values?.length)continue;
+    for(const v of values)row(label,[v.service,v.freeShipping?'Free shipping':money(v.cost),v.additionalCost?'Additional: '+money(v.additionalCost):'',v.shipsTo?.length?'Destinations: '+v.shipsTo.join(', '):''].filter(Boolean).join(' · '));
+  }
+  if(ship.excludedLocations?.length)row('Excluded destinations',ship.excludedLocations.join(', '));
+  group('Returns, payment and offers');row('Return policy',[policy.returnPolicy,policy.returnPolicyId?'ID '+policy.returnPolicyId:''].filter(Boolean).join(' · '));
+  for(const [k,v] of Object.entries(data.returns||{}))row(k.replace(/([a-z])([A-Z])/g,'$1 $2'),v);
+  row('Payment policy',[policy.paymentPolicy,policy.paymentPolicyId?'ID '+policy.paymentPolicyId:''].filter(Boolean).join(' · '));
+  if(data.payment?.autoPay!=null)row('Immediate payment',yn(data.payment.autoPay));
+  row('Best Offer enabled',yn(bo.enabled));if(bo.autoAccept)row('Automatic offer acceptance',money(bo.autoAccept));if(bo.autoDecline)row('Automatic offer decline',money(bo.autoDecline));
+  if(data.variations?.length){group('Variations');for(const v of data.variations){row(v.sku||'Variation',[(v.specifics||[]).map(s=>s.name+': '+s.values.join(' | ')).join(' · '),v.quantity!=null?'Listed quantity: '+v.quantity:'',v.sold!=null?'Sold: '+v.sold:'',money(v.price)].filter(Boolean).join('\n'));}}
+  group('Description');row('Text received from eBay',data.description);
+  group('Pictures');row('Live picture count',data.photoCount??data.photoUrls?.length);row('Inventory copy status',data.photoStatus);
+  if(data.preservedDraftFields?.length)body.append(make('p','Saved local edits were kept for: '+data.preservedDraftFields.map(s=>String(s).replace(/^ebay/,'')).join(', ')+'. The values above reflect the live listing.','muted'));
+ }
+ let activeId=null,pollTimer=null,inFlight=false,queued=false;
+ function stop(){if(pollTimer){clearInterval(pollTimer);pollTimer=null;}queued=false;activeId=null;}
+ function render(){
+  stop();const r=actual();section.hidden=!r;section.style.display=r?'block':'none';if(!r)return;
+  activeId=r.id;const imported=metadata(r.notes).ebayImportedDetails;
+  status.textContent=imported?.importedAt?'Last retrieved: '+new Date(imported.importedAt).toLocaleString()+(imported.schemaVersion!==2?' · Older import; refresh for complete details.':''):'Not yet fully synced. Refresh this listing to import the details.';
+  source.open=false;show(imported);refresh.disabled=false;
+  // Allow the optional category particulars to be seen without hunting in the form.
+  const optional=form.elements.ebayOtherSpecifics?.closest('details');if(optional&&form.elements.ebayOtherSpecifics.value)optional.open=true;
+ }
+ async function poll(){
+  if(inFlight||!activeId||!itemDialog.open)return;const id=activeId;inFlight=true;
+  try{const result=await api('detail-status');if(id!==activeId)return;const job=result.jobs?.find(j=>j.inventory_id===id);if(!job)return;
+   if(job.status==='queued'||job.status==='running'){status.textContent=job.status==='queued'?'Full detail refresh waiting in the background…':'Retrieving all available listing details…';return;}
+   if(job.status==='done'){status.textContent='Full detail refresh saved. Close this item, select Refresh inventory, and reopen it to see the values.';refresh.disabled=false;clearInterval(pollTimer);pollTimer=null;}
+   else if(['failed','cancelled'].includes(job.status)){status.textContent='Refresh '+job.status+': '+(job.error_message||'See Update eBay Inventory for details.');refresh.disabled=false;clearInterval(pollTimer);pollTimer=null;}
+  }catch(e){if(id===activeId)status.textContent='Status not available: '+e.message+'; use Update eBay Inventory to check.';}finally{inFlight=false;}
+ }
+ refresh.onclick=async()=>{
+  const r=actual();if(!r||!ready||saving)return alert('Refresh inventory first.');
+  if(!confirm('Refresh this item’s eBay fields from the live listing? Saved purchase cost, shared stock and other marketplace drafts stay unchanged.'))return;
+  const id=r.id;refresh.disabled=true;status.textContent='Queuing full listing refresh…';
+  try{const result=await api('detail-enqueue',{ids:[id]});if(activeId!==id)return;status.textContent=result.queued?'Full details queued. You can leave this screen.':'No new job accepted. Checking for existing refresh…';queued=true;if(pollTimer)clearInterval(pollTimer);pollTimer=setInterval(poll,5000);void poll();}
+  catch(e){if(activeId===id){status.textContent='Could not queue: '+e.message;refresh.disabled=false;}}
+ };
+ const prior=openItem;openItem=async function(...args){const result=await prior.apply(this,args);render();return result;};
+ itemDialog.addEventListener('close',stop);
+ render();
+})();
+
+</script>
 </body>
 </html>
