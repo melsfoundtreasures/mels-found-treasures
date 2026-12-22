@@ -19,7 +19,7 @@
       <small>Separate tags with commas. Etsy allows up to 13 tags, 20 characters each.</small>
       <div class="action-row">
         <button class="secondary" type="button" data-etsy="save-tags">Add tags</button>
-        <button class="secondary" type="button" data-etsy="publish">List on Etsy</button>
+        <button class="secondary" type="button" data-etsy="publish">List</button>
         <button class="secondary" type="button" data-etsy="delist">Delist from Etsy</button>
       </div>
     </div>
@@ -209,7 +209,7 @@
   }
 
   const createBox=document.createElement("div");
-  createBox.innerHTML='<button type="button" class="secondary" data-create-options>Load Etsy categories and profiles</button> <button type="button" data-create-draft>List on Etsy</button> <button type="button" class="secondary" data-upload-photos hidden>Upload inventory photos to Etsy</button><p data-create-status role="status"></p>';
+  createBox.innerHTML='<button type="button" class="secondary" data-create-options>Load Etsy categories and profiles</button> <button type="button" data-create-draft>List</button> <button type="button" class="secondary" data-upload-photos hidden>Upload inventory photos to Etsy</button><p data-create-status role="status"></p>';
   panel.prepend(createBox);
   // Keep creation controls inside the Etsy tab when the marketplace panel is moved.
   const createStatus=createBox.querySelector("[data-create-status]");

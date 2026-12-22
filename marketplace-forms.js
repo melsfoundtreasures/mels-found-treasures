@@ -35,7 +35,7 @@
       const heading=document.createElement('h3');heading.textContent=label+' listing form';panel.append(heading);
       const note=document.createElement('p');note.className='marketplace-form-note';
       note.textContent=key==='facebook'?'Save Item keeps your Facebook draft. Send to Facebook uses this form’s title, description and price. Choose category and condition again on Facebook.'
-        :key==='etsy'?'Save Item saves local changes. List on Etsy creates a listing using the selected Draft or Live Listing state.'
+        :key==='etsy'?'Save Item saves local changes. List creates a listing using the selected Draft or Live Listing state.'
         :'Save Item keeps your eBay draft in Reseller. Publishing to eBay is currently done on eBay.';
       panel.append(note);
       const fields=document.createElement('div');fields.className='form-grid two';
