@@ -209,7 +209,7 @@
   }
 
   const createBox=document.createElement("div");
-  createBox.innerHTML='<button type="button" class="secondary" data-create-options>Load Etsy categories and profiles</button> <button type="button" data-create-draft>List</button> <button type="button" class="secondary" data-upload-photos hidden>Upload inventory photos to Etsy</button><p data-create-status role="status"></p>';
+  createBox.innerHTML='<button type="button" class="secondary" data-create-options>Load Etsy categories and profiles</button> <button type="button" class="primary" data-create-draft>List</button> <button type="button" class="secondary" data-upload-photos hidden>Upload inventory photos to Etsy</button><p data-create-status role="status"></p>';
   panel.prepend(createBox);
   // Keep creation controls inside the Etsy tab when the marketplace panel is moved.
   const createStatus=createBox.querySelector("[data-create-status]");
@@ -385,6 +385,21 @@
   };
   document.addEventListener("etsy-form-selected",()=>{if(!categoryRows.length&&!optionsButton.disabled)void optionsButton.onclick();else form.elements.etsyCategory?.onchange?.();});
   document.addEventListener("etsy-form-selected",()=>{if(!categoryRows.length&&!optionsButton.disabled)void optionsButton.onclick();});
+  // Etsy rejects titles with more than three words beginning with two uppercase letters.
+  // Preserve model numbers and short acronyms first; change only excess capitalization.
+  function suggestEtsyTitle(title) {
+    const matches=[...title.matchAll(/(^|[^\p{L}\p{N}])(\p{Lu}{2}[\p{L}\p{N}]*)/gu)];
+    if(matches.length<=3)return title;
+    const ranked=matches.map((m,i)=>({i,score:(/\p{N}/u.test(m[2])||/^[-/.]\d/.test(title.slice(m.index+m[0].length)))?3:([...m[2]].length<=4?2:0)}))
+      .sort((a,b)=>b.score-a.score||a.i-b.i);
+    const keep=new Set(ranked.slice(0,3).map(x=>x.i));
+    let i=0;
+    return title.replace(/(^|[^\p{L}\p{N}])(\p{Lu}{2}[\p{L}\p{N}]*)/gu,(whole,prefix,word)=>{
+      if(keep.has(i++))return whole;
+      const chars=[...word];
+      return prefix+chars[0]+(word===word.toUpperCase()?chars.slice(1).join("").toLowerCase():chars[1].toLowerCase()+chars.slice(2).join(""));
+    });
+  }
   draftButton.onclick=async()=>{
     if(creationVersion===version)return;
     if(!itemId||!data.items.some(i=>i.id===itemId)){createStatus.textContent="Save Item first, then reopen it.";return;}
@@ -413,6 +428,13 @@
       if(!(Number(draft.price)>0))missing.push("Price");
       if(!["Draft","Live Listing"].includes(desiredState))missing.push("Desired listing state");
       if(missing.length){createStatus.textContent="Complete these fields: "+missing.join("; ");return;}
+      const suggestedTitle=suggestEtsyTitle(draft.title);
+      if(suggestedTitle!==draft.title){
+        if(!confirm("Etsy allows only three words starting with consecutive capital letters. Use this capitalization for Etsy only?\n\n"+suggestedTitle+"\n\nYour inventory and eBay titles will stay unchanged.")){
+          createStatus.textContent="Listing cancelled. Edit the shared title or accept the Etsy-only capitalization suggestion.";return;
+        }
+        draft.title=suggestedTitle;
+      }
       if(publishNow&&!confirm("Create and publish “"+draft.title+"” on Etsy? The listing will be live after its photos upload. Etsy listing fees may apply.")){
         createStatus.textContent="Listing creation cancelled.";return;
       }
@@ -438,6 +460,7 @@
       if(!live.listing||String(live.listing.id)!==String(result.listing.id)||live.listing.state!=="active")throw Error("Etsy did not confirm the listing is live.");
       show(live.listing);createStatus.textContent="Listing is live on Etsy. "+photos.uploaded+" photo(s) uploaded.";
     }catch(e){
+      if(currentVersion===version&&!created&&/all_caps|sequential capital letters/i.test(String(e.message||e))){createStatus.textContent="Etsy rejected this title because too many words begin with two uppercase letters. Edit the title and try again, or accept the suggested capitalization when prompted.";return;}
       if(currentVersion===version)createStatus.textContent=(created?"Etsy draft created. Publishing or photo upload could not be confirmed: ":"")+(e.message||String(e))+" Check Etsy Shop Manager before retrying.";
     }finally{
       if(creationVersion===currentVersion)creationVersion=null;
