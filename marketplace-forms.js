@@ -35,7 +35,7 @@
       const heading=document.createElement('h3');heading.textContent=label+' listing form';panel.append(heading);
       const note=document.createElement('p');note.className='marketplace-form-note';
       note.textContent=key==='facebook'?'Save Item keeps your Facebook draft. Send to Facebook uses this form’s title, description and price. Choose category and condition again on Facebook.'
-        :key==='etsy'?'Save Item keeps this Etsy draft in Reseller. The linked-listing controls below manage Etsy status and tags; they do not send these draft fields to Etsy.'
+        :key==='etsy'?'Save Item saves local changes. List on Etsy creates a listing using the selected Draft or Live Listing state.'
         :'Save Item keeps your eBay draft in Reseller. Publishing to eBay is currently done on eBay.';
       panel.append(note);
       const fields=document.createElement('div');fields.className='form-grid two';
@@ -80,7 +80,7 @@
         etsyField('Renewal','Renewal options','select',['Automatic','Manual']);etsyField('ListingState','Desired listing state','select',['Draft','Live Listing']);
         section('Personalization');const personal=etsyField('Personalization','Personalization','select',['Off','On']);const instructions=etsyField('PersonalizationInstructions','Personalization instructions','textarea');instructions.label.classList.add('marketplace-wide');
         personal.input.onchange=()=>{instructions.label.hidden=personal.input.value!=='On';};panel.refreshEtsyPersonalization=personal.input.onchange;
-        const hint=document.createElement('p');hint.className='marketplace-form-note marketplace-wide';hint.textContent='These fields are saved as a local Etsy draft. Confirm vintage eligibility, category attributes and account profiles in Etsy before publishing.';fields.append(hint);
+        const hint=document.createElement('p');hint.className='marketplace-form-note marketplace-wide';hint.textContent='Choose Draft to review the listing in Etsy, or Live Listing to publish after photos upload.';fields.append(hint);
         if(etsy)panel.append(etsy);
       }
       if(key==='facebook' && facebook){
