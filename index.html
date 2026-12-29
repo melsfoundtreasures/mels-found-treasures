@@ -109,6 +109,15 @@ button.costs-need-update{background:#b91c1c;color:#fff;border:1px solid #f87171}
   }
 </style>
 <link rel="stylesheet" href="./stats.css?v=marketplace-sales-drilldown-1">
+<style>
+.listing-age-panel{margin-bottom:16px}
+.listing-age-list{display:grid;gap:0}
+.listing-age-list button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;padding:12px 14px;text-align:left;background:transparent;color:var(--text);border:0;border-top:1px solid var(--line);border-radius:0;font:inherit;cursor:pointer}
+.listing-age-list button:first-child{border-top:0}
+.listing-age-list button[aria-pressed="true"]{background:var(--panel2);color:var(--accent);font-weight:650}
+.listing-age-list button:hover,.listing-age-list button:focus-visible{background:var(--panel2)}
+.listing-age-list .age-count{font-weight:700;font-variant-numeric:tabular-nums;color:var(--accent);white-space:nowrap}
+</style>
 </head>
 <body>
   <header class="topbar">
@@ -134,6 +143,10 @@ button.costs-need-update{background:#b91c1c;color:#fff;border:1px solid #f87171}
 
   <main class="shell" id="homePage">
     <section class="kpis" id="kpis"></section>
+    <section class="panel listing-age-panel" aria-labelledby="listingAgeHeading">
+      <div class="panel-head"><h2 id="listingAgeHeading">Listing age</h2></div>
+      <div id="listingAgeList" class="listing-age-list"></div>
+    </section>
 
 
 
@@ -639,7 +652,9 @@ function renderHealth(){
 }
 function renderFilters(){
   const counts={all:data.items.filter(i=>i.status!=='sold').length,listed:data.items.filter(i=>i.status==='listed').length,unlisted:data.items.filter(i=>i.status==='unlisted').length,age30:data.items.filter(i=>listingAgeMatches(i,30)).length,age60:data.items.filter(i=>listingAgeMatches(i,60)).length,stale:data.items.filter(i=>listingAgeMatches(i,90)).length,strong:data.items.filter(i=>{const s=calcSellThrough(i);return s!==null&&s>=60&&i.status!=='sold'}).length,sold:data.items.filter(i=>i.status==='sold').length};
-  const labels={all:'All inventory',listed:'Listed',unlisted:'Death pile',age30:'Over 30 days',age60:'Over 60 days',stale:'Over 90 days',strong:'60%+ sell-through',sold:'Sold'};
+  const labels={all:'All inventory',listed:'Listed',unlisted:'Death pile',strong:'60%+ sell-through',sold:'Sold'};
+  const ageLabels={age30:'Over 30 days',age60:'Over 60 days',stale:'Over 90 days'};
+  document.getElementById('listingAgeList').innerHTML=Object.keys(ageLabels).map(k=>`<button type="button" data-filter="${k}" aria-pressed="${activeFilter===k}"><span>${ageLabels[k]}</span><span class="age-count">${counts[k]}</span></button>`).join('');
   document.getElementById('filterChips').innerHTML=Object.keys(labels).map(k=>`<button class="chip ${activeFilter===k?'active':''}" data-filter="${k}" aria-pressed="${activeFilter===k}">${labels[k]} · ${counts[k]}</button>`).join('');
   document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{activeFilter=b.dataset.filter;inventoryFullView=true;render();});
 }
