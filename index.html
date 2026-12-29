@@ -1781,5 +1781,162 @@ if(changes.length){const a=document.createElement('button');a.type='button';a.cl
 
 </script>
 <script src="./inventory-photo-editor.js?v=1"></script>
+<script>
+/* Found Treasures: eBay bulk listing marketing and per-item market comps. */
+(()=>{
+ const el=id=>document.getElementById(id);
+ const call=body=>request('/functions/v1/reseller-ebay-tools',{method:'POST',body:JSON.stringify(body)});
+ const make=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
+ const button=(text,cls='secondary')=>{const b=make('button',text,cls);b.type='button';return b;};
+ const setStatus=(node,msg)=>{node.textContent=msg;};
+ const safeUrl=raw=>{try{const u=new URL(raw);return u.protocol==='https:'&&(u.hostname==='ebay.com'||u.hostname.endsWith('.ebay.com'))?u.href:null;}catch{return null;}};
+ const fmt=n=>Number.isFinite(n)?money(n):'—';
+ const style=make('style');
+ style.textContent=`
+ #bulkListingToolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:10px}
+ #bulkListingToolbar[hidden]{display:none}
+ #bulkListingToolbar .bulk-count{font-size:.85rem;color:var(--muted);flex:1}
+ .bulk-row-choice{display:flex;align-items:center;gap:7px;font-size:.8rem;color:inherit;padding:3px 0;cursor:pointer}
+ .bulk-row-choice input{width:19px;height:19px;accent-color:#168778;margin:0;flex:none}
+ .bulk-modal{width:min(680px,calc(100% - 24px));max-height:88dvh;overflow:auto;padding:18px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px}
+ .bulk-modal h2{margin:0 0 12px}.bulk-modal h3{margin:0 0 8px}.bulk-modal p{margin:8px 0;line-height:1.5}
+ .bulk-modal .bulk-group{border:1px solid var(--line);border-radius:10px;padding:14px;margin:14px 0;display:grid;gap:10px}
+ .bulk-modal .bulk-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .bulk-modal [hidden]{display:none!important}.bulk-modal label{display:grid;gap:5px;font-size:.85rem;min-width:0}.bulk-modal input,.bulk-modal select,.bulk-modal textarea{width:100%;min-width:0}
+ .bulk-modal .bulk-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+ .bulk-modal .bulk-status{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;color:var(--muted)}
+ .bulk-modal .bulk-list{max-height:210px;overflow:auto;padding:0;margin:0;list-style:none}
+ .bulk-modal .bulk-list li{padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+ .bulk-modal .comps-row{display:flex;justify-content:space-between;gap:10px;align-items:start;padding:8px 0;border-top:1px solid var(--line)}
+ .bulk-modal .comps-row a{overflow-wrap:anywhere;flex:1;color:var(--accent)}
+ .bulk-modal .comps-row strong{white-space:nowrap}
+ .bulk-modal a{color:var(--accent)}
+ @media(max-width:520px){.bulk-modal .bulk-grid{grid-template-columns:1fr}}
+ `;
+ document.head.append(style);
+ const toolbar=make('div');toolbar.id='bulkListingToolbar';toolbar.hidden=true;
+ const list=el('inventoryList');list.before(toolbar);
+ const entry=button('Bulk Edit','secondary');entry.id='bulkListingEntry';el('inventoryTable').querySelector('.panel-head .toolbar').append(entry);
+ const selectAll=button('Select all matching'),clear=button('Clear selection'),openBulk=button('Edit selected','primary'),exit=button('Done'),count=make('span','','bulk-count');toolbar.append(selectAll,clear,openBulk,exit,count);
+ let selecting=false,selected=new Set(),eligibleRows=[];
+ const eligible=i=>i.status==='listed'&&/^\d{9,16}$/.test(String(ebayListingId(rawItems.get(i.id)||{})||''));
+ function selectedRows(){return eligibleRows.filter(x=>selected.has(x.id));}
+ function refreshSelection(){
+  const valid=new Set(eligibleRows.map(i=>i.id));selected=new Set([...selected].filter(id=>valid.has(id)));
+  count.textContent=selected.size+' selected of '+eligibleRows.length+' linked active eBay listings';
+  openBulk.disabled=!selected.size||selected.size>500;selectAll.disabled=!eligibleRows.length;clear.disabled=!selected.size;
+  list.querySelectorAll('[data-bulk-choice]').forEach(x=>x.checked=selected.has(x.value));
+ }
+ const originalRender=renderInventory;
+ renderInventory=function(...args){
+  originalRender(...args);
+  toolbar.hidden=!selecting;entry.textContent=selecting?'Exit Bulk Edit':'Bulk Edit';
+  if(!selecting)return;
+  eligibleRows=filteredItems().filter(eligible);
+  const valid=new Set(eligibleRows.map(i=>i.id));
+  list.querySelectorAll('.inventory-row').forEach(row=>{
+   if(!valid.has(row.dataset.id))return;
+   const item=eligibleRows.find(i=>i.id===row.dataset.id);
+   const lab=make('label',null,'bulk-row-choice'),check=make('input');check.type='checkbox';check.value=row.dataset.id;check.dataset.bulkChoice='1';check.setAttribute('aria-label','Select '+item.title);lab.append(check,document.createTextNode('Select listing'));
+   lab.addEventListener('click',e=>e.stopPropagation());check.addEventListener('change',()=>{if(check.checked)selected.add(check.value);else selected.delete(check.value);refreshSelection();});
+   row.querySelector('.item-main')?.prepend(lab);
+  });
+  refreshSelection();
+ };
+ function setMode(v){selecting=v;selected.clear();if(v)inventoryFullView=true;renderInventory();}
+ entry.onclick=()=>setMode(!selecting);exit.onclick=()=>setMode(false);
+ selectAll.onclick=()=>{selected=new Set(eligibleRows.map(x=>x.id));refreshSelection();if(selected.size>500)alert('Select at most 500 listings at a time. Narrow the inventory filter first.');};clear.onclick=()=>{selected.clear();refreshSelection();};
+ function modal(title){const d=make('dialog',null,'bulk-modal');const header=make('div',null,'bulk-actions'),h=make('h2',title),close=button('Close');header.append(h,close);d.append(header);document.body.append(d);close.onclick=()=>d.close();d.addEventListener('close',()=>d.remove());return {d,close};}
+ function field(title,type,attrs={}){const l=make('label',title),n=make(type==='select'?'select':'input');if(type!=='select')n.type=type;for(const [k,v] of Object.entries(attrs))n[k]=v;l.append(n);return {label:l,input:n};}
+ function localTime(t){const d=new Date(t),pad=v=>String(v).padStart(2,'0');return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());}
+ const addOption=(select,value,label)=>{const o=make('option',label);o.value=value;select.append(o);};
+ async function authorizeMarketing(status,d){
+  const r=await request('/functions/v1/ebay-oauth',{method:'POST',body:JSON.stringify({action:'start-marketing'})});
+  const url=new URL(r.authorizationUrl);if(url.origin!=='https://auth.ebay.com'||url.pathname!=='/oauth2/authorize'||!url.searchParams.get('state'))throw Error('Invalid eBay authorization URL.');
+  const t=make('textarea');t.readOnly=true;t.rows=3;t.value=url.href;t.setAttribute('aria-label','Private eBay marketing authorization link');status.replaceChildren(document.createTextNode('Copy this private link, open it in your browser, authorize eBay marketing, then return and select Refresh campaigns. Link expires in 10 minutes.'),t);
+  const c=button('Copy authorization link');status.append(c);c.onclick=async()=>{try{await navigator.clipboard.writeText(t.value);c.textContent='Copied';}catch{t.select();document.execCommand('copy');}};
+ }
+ openBulk.onclick=()=>{
+  const rows=selectedRows();if(!rows.length||rows.length>500)return;
+  const ids=rows.map(r=>r.id),{d,close}=modal('Bulk edit eBay listings');
+  d.append(make('p',rows.length+' selected linked active eBay listings. Review the exact items before submitting.'));
+  const details=make('details');details.append(make('summary','Review selected listings ('+rows.length+')'));const items=make('ul',null,'bulk-list');rows.forEach(r=>items.append(make('li',r.title+' · '+money(r.expectedPrice))));details.append(items);d.append(details);
+  const authGroup=make('div',null,'bulk-group'),auth=button('Authorize eBay marketing'),reload=button('Refresh campaigns'),authStatus=make('div','','bulk-status');
+  const authActions=make('div',null,'bulk-actions');authActions.append(auth,reload);authGroup.append(authActions,authStatus);d.append(authGroup);
+  const sale=make('section',null,'bulk-group');sale.append(make('h3','Sale discount'),make('p','Schedule a price markdown on eBay; your regular asking price is not permanently replaced.'));
+  const pct=field('Discount (%)','number',{min:1,max:90,step:0.01,placeholder:'15'}),name=field('Sale name','text',{maxLength:80,value:'Found Treasures sale'}),start=field('Starts (local time)','datetime-local',{value:localTime(Date.now()+300000)}),end=field('Ends (local time)','datetime-local',{value:localTime(Date.now()+7*86400000)}),img=field('eBay-hosted cover image URL (optional)','url');
+  const grid=make('div',null,'bulk-grid');grid.append(pct.label,name.label,start.label,end.label);sale.append(grid,img.label);
+  const salePreview=make('p','Enter a discount to preview the first listed price.','bulk-status'),saleBtn=button('Review & schedule sale','primary'),saleStatus=make('div','','bulk-status');
+  function preview(){const n=Number(pct.input.value);salePreview.textContent=pct.input.value&&n>=1&&n<=90?'Example: '+money(rows[0].expectedPrice)+' → '+money(Number(rows[0].expectedPrice)*(1-n/100))+' before shipping. Actual markdown eligibility and price are determined by eBay.':'Enter a valid discount to preview.';}
+  pct.input.oninput=preview;sale.append(salePreview,saleBtn,saleStatus);d.append(sale);
+  const ads=make('section',null,'bulk-group');ads.append(make('h3','Promoted Listings ad rate'),make('p','Set a fixed percentage for eBay general strategy (cost per sale). This can incur an advertising fee.'));
+  const rate=field('Ad rate (%)','number',{min:2,max:99,step:0.01,placeholder:'5'}),mode=field('Action','select'),campaign=field('Campaign','select'),campaignName=field('New campaign name','text',{maxLength:80,value:'Found Treasures '+new Date().toLocaleDateString()});
+  addOption(mode.input,'add','Add selected listings to campaign');addOption(mode.input,'update','Update current ads in campaign');
+  function fillCampaigns(items){const before=campaign.input.value;campaign.input.replaceChildren();addOption(campaign.input,'','Select a campaign');if(mode.input.value==='add')addOption(campaign.input,'new','Create a new manual campaign');items.forEach(r=>addOption(campaign.input,r.id,r.name));if([...campaign.input.options].some(o=>o.value===before))campaign.input.value=before;campaignName.label.hidden=campaign.input.value!=='new';}
+  let campaigns=[],busy=false;
+  function refreshMode(){fillCampaigns(campaigns);}
+  mode.input.onchange=refreshMode;campaign.input.onchange=()=>campaignName.label.hidden=campaign.input.value!=='new';refreshMode();
+  const adGrid=make('div',null,'bulk-grid');adGrid.append(rate.label,mode.label,campaign.label,campaignName.label);ads.append(adGrid);
+  const adBtn=button('Review & apply ad rate','primary'),adStatus=make('div','','bulk-status');ads.append(adBtn,adStatus);d.append(ads);
+  const controls=[auth,reload,saleBtn,adBtn,close,pct.input,name.input,start.input,end.input,img.input,rate.input,mode.input,campaign.input,campaignName.input];
+  function lock(v){busy=v;controls.forEach(x=>x.disabled=v);}
+  d.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+  async function loadCampaigns(){if(busy)return;lock(true);setStatus(authStatus,'Checking eBay marketing access…');try{const r=await call({action:'campaigns'});campaigns=r.campaigns||[];refreshMode();setStatus(authStatus,'Marketing access verified. '+campaigns.length+' active fixed-rate campaigns available.');}catch(e){setStatus(authStatus,e.message);}finally{lock(false);}}
+  reload.onclick=loadCampaigns;
+  auth.onclick=async()=>{if(busy)return;lock(true);try{await authorizeMarketing(authStatus,d);}catch(e){setStatus(authStatus,e.message);}finally{lock(false);}};
+  saleBtn.onclick=async()=>{
+   if(busy)return;
+   if(!pct.input.value||!pct.input.checkValidity()||!name.input.value.trim()||!start.input.value||!end.input.value||!img.input.checkValidity())return setStatus(saleStatus,'Enter a valid discount, name and sale dates.');
+   const s=new Date(start.input.value),e=new Date(end.input.value);if(s.getTime()<Date.now()+60000||e<=s)return setStatus(saleStatus,'Choose a start time at least one minute from now and an end after the start.');
+   const message='Schedule '+pct.input.value+'% off '+ids.length+' eBay listings from '+s.toLocaleString()+' until '+e.toLocaleString()+'? This is a live eBay sale request.';
+   if(!confirm(message))return;
+   lock(true);setStatus(saleStatus,'Submitting markdown to eBay…');
+   try{const r=await call({action:'discount',confirmed:true,inventoryIds:ids,percent:pct.input.value,name:name.input.value.trim(),startDate:s.toISOString(),endDate:e.toISOString(),imageUrl:img.input.value.trim()});setStatus(saleStatus,r.message+(r.promotionId?'\nDiscount ID: '+r.promotionId:''));}
+   catch(e){setStatus(saleStatus,e.message);}finally{lock(false);}
+  };
+  adBtn.onclick=async()=>{
+   if(busy)return;
+   if(!rate.input.value||!rate.input.checkValidity()||!campaign.input.value||(campaign.input.value==='new'&&!campaignName.input.value.trim()))return setStatus(adStatus,'Enter an ad rate and select a campaign.');
+   const label=campaign.input.value==='new'?campaignName.input.value:campaign.input.selectedOptions[0]?.textContent;
+   if(!confirm((mode.input.value==='add'?'Add ':'Update ads for ')+ids.length+' listings at '+rate.input.value+'% in '+label+'? Advertising fees may apply.'))return;
+   lock(true);setStatus(adStatus,'Submitting ad rates to eBay…');
+   try{const r=await call({action:'ads',confirmed:true,inventoryIds:ids,percent:rate.input.value,mode:mode.input.value,campaignId:campaign.input.value,campaignName:campaignName.input.value});const results=r.results||[],passed=results.filter(x=>x.ok).length;setStatus(adStatus,r.message+'\n'+passed+' confirmed · '+(results.length-passed)+' not confirmed'+(r.campaignId?'\nCampaign '+r.campaignId:''));for(const item of results){if(!item.ok){const row=rows.find(x=>String(ebayListingId(rawItems.get(x.id)||{}))===item.listingId);adStatus.append(make('p',(row?.title||item.listingId)+': '+item.message));}}}
+   catch(e){setStatus(adStatus,e.message);}finally{lock(false);}
+  };
+  d.showModal();loadCampaigns();
+ };
+ // Per-item price comparisons. Active results are read only; sold research opens
+ // eBay directly, and only manually supplied sold prices appear in the calculator.
+ const compsBtn=button('Price Comparison','secondary');compsBtn.id='itemPriceComparisonBtn';
+ const itemHeader=el('itemDialogTitle').parentElement;itemHeader.append(compsBtn);
+ compsBtn.onclick=()=>{
+  const current=data.items.find(i=>i.id===editingId);if(!current)return alert('Save the item first.');
+  const {d,close}=modal('eBay price comparison');d.append(make('p',current.title+' · Your asking price '+money(current.expectedPrice)));
+  const query=field('Search keywords','text',{value:current.title||'',maxLength:180}),condition=field('Condition','select');addOption(condition.input,'all','Any condition');addOption(condition.input,'new','New');addOption(condition.input,'used','Used');
+  const grid=make('div',null,'bulk-grid');grid.append(query.label,condition.label);d.append(grid);
+  const btn=button('Find active comps','primary'),activeLink=make('a','View active on eBay'),soldLink=make('a','View sold on eBay'),researchLink=make('a','Seller Hub Product Research');
+  const linkRow=make('div',null,'bulk-actions');for(const a of [activeLink,soldLink,researchLink]){a.target='_blank';a.rel='noopener noreferrer';}
+  researchLink.href='https://www.ebay.com/sh/research';function links(){const q=query.input.value.trim(),params=new URLSearchParams({_nkw:q});if(condition.input.value==='new')params.set('LH_ItemCondition','1000');else if(condition.input.value==='used')params.set('LH_ItemCondition','3000');activeLink.href='https://www.ebay.com/sch/i.html?'+params.toString();params.set('LH_Sold','1');params.set('LH_Complete','1');soldLink.href='https://www.ebay.com/sch/i.html?'+params.toString();}
+  query.input.oninput=links;condition.input.onchange=links;links();linkRow.append(btn,activeLink,soldLink,researchLink);d.append(linkRow);
+  const activeStatus=make('p','Choose keywords and condition, then find active comps.','bulk-status'),results=make('div');d.append(activeStatus,results);
+  const sold=make('section',null,'bulk-group');sold.append(make('h3','Sold price comparison'),make('p','eBay restricts historical marketplace sales data. Open sold listings or Product Research, then enter actual comparable sale prices below. No sold values are assumed.'));
+  const input=make('textarea');input.rows=3;input.placeholder='Example: 19.99, 22.50, 24.00';input.setAttribute('aria-label','Actual comparable sold prices in USD');const summary=make('p','','bulk-status');sold.append(input,summary);d.append(sold);
+  function stats(vals){const sorted=vals.slice().sort((a,b)=>a-b),i=Math.floor(sorted.length/2);if(!sorted.length)return null;return {min:sorted[0],max:sorted.at(-1),median:sorted.length%2?sorted[i]:(sorted[i-1]+sorted[i])/2};}
+  function statsText(values){const s=stats(values);return s?values.length+' comps · Median '+fmt(s.median)+' · Range '+fmt(s.min)+' – '+fmt(s.max):'No comparable prices.';}
+  input.oninput=()=>{const strings=input.value.trim().split(/[\s,;]+/).filter(Boolean),values=strings.map(x=>/^\$?\d+(?:\.\d{1,2})?$/.test(x)?Number(x.replace('$','')):NaN);summary.textContent=values.some(x=>!Number.isFinite(x)||x<=0)?'Enter positive USD prices separated by commas or spaces.':statsText(values);};input.oninput();
+  let revision=0;
+  const resetSearch=()=>{revision++;links();results.replaceChildren();setStatus(activeStatus,'Search changed. Select Find active comps again.');btn.disabled=false;};
+  query.input.oninput=resetSearch;condition.input.onchange=resetSearch;
+  btn.onclick=async()=>{if(!query.input.value.trim())return setStatus(activeStatus,'Enter a search term.');const token=++revision;btn.disabled=true;results.replaceChildren();setStatus(activeStatus,'Searching eBay active listings…');
+   try{const r=await call({action:'comps',inventoryId:current.id,query:query.input.value.trim(),condition:condition.input.value});if(token!==revision||!d.open)return;const rows=Array.isArray(r.results)?r.results.filter(x=>Number.isFinite(x.price)&&x.price>0):[];setStatus(activeStatus,statsText(rows.map(x=>x.price))+' · Asking prices only, excludes shipping. Best-match sample. Verify item and condition before using.');
+    rows.forEach(x=>{const row=make('div',null,'comps-row'),link=make('a',x.title),price=make('strong',fmt(x.price));const u=safeUrl(x.url);if(u){link.href=u;link.target='_blank';link.rel='noopener noreferrer';}const col=make('div');col.append(link,make('p',x.condition+(Number.isFinite(x.shipping)?' · Shipping '+fmt(x.shipping):''),'bulk-status'));row.append(col,price);results.append(row);});
+   }catch(e){if(token===revision)setStatus(activeStatus,e.message+' Use View active on eBay to search directly.');}finally{if(token===revision)btn.disabled=false;}
+  };
+  d.showModal();
+ };
+ const oldOpen=openItem;openItem=async function(...args){const result=await oldOpen(...args);compsBtn.hidden=!editingId;return result;};
+ compsBtn.hidden=!editingId;
+})();
+</script>
 </body>
 </html>
