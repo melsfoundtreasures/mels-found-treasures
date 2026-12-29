@@ -299,6 +299,22 @@ const daysBetween=(a,b=new Date())=>{if(!a)return 0;const d=new Date(a+'T12:00:0
 const uid=()=>crypto.randomUUID?.() || '10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(Number(c)^crypto.getRandomValues(new Uint8Array(1))[0]&15>>Number(c)/4).toString(16));
 
 let data=load();
+const listingAgeThresholds=Object.freeze({age30:30,age60:60,stale:90});
+// Calendar days from the recorded listing date, not the purchase or import date.
+function listingAgeDays(item, today=new Date()){
+ const raw=String(item.listingDate||'').trim();
+ const match=raw.match(/^(\d{4}-\d{2}-\d{2})(?:T.*)?$/);
+ if(!match)return null;
+ const date=new Date(match[1]+'T00:00:00Z');
+ if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==match[1])return null;
+ const now=Date.UTC(today.getFullYear(),today.getMonth(),today.getDate());
+ const days=(now-date.getTime())/86400000;
+ return days<0?null:days;
+}
+function listingAgeMatches(item,threshold,today=new Date()){
+ const days=listingAgeDays(item,today);
+ return item.status==='listed'&&days!==null&&days>threshold;
+}
 let activeFilter='all';
 let editingId=null;
 let deferredPrompt=null;
@@ -615,17 +631,17 @@ function renderHealth(){
   const total=Math.max(1,data.items.filter(i=>i.status!=='sold').length);
   const listed=data.items.filter(i=>i.status==='listed').length;
   const unlisted=data.items.filter(i=>i.status==='unlisted').length;
-  const stale=data.items.filter(i=>i.status==='listed'&&daysBetween(i.listingDate)>90).length;
+  const stale=data.items.filter(i=>listingAgeMatches(i,90)).length;
   const strong=data.items.filter(i=>{const s=calcSellThrough(i);return s!==null&&s>=60&&i.status!=='sold'}).length;
-  const rows=[['Listed',listed],['Unlisted',unlisted],['90+ days',stale],['60%+ ST',strong]];
+  const rows=[['Listed',listed],['Unlisted',unlisted],['Over 90 days',stale],['60%+ ST',strong]];
   document.getElementById('healthBars').innerHTML=rows.map(([n,v])=>`<div class="health-row"><span>${n}</span><div class="bar"><span style="width:${Math.min(100,v/total*100)}%"></span></div><strong>${v}</strong></div>`).join('');
   document.getElementById('inventoryCount').textContent=`${data.items.filter(i=>i.status!=='sold').length} unsold items`;
 }
 function renderFilters(){
-  const counts={all:data.items.filter(i=>i.status!=='sold').length,listed:data.items.filter(i=>i.status==='listed').length,unlisted:data.items.filter(i=>i.status==='unlisted').length,stale:data.items.filter(i=>i.status==='listed'&&daysBetween(i.listingDate)>90).length,strong:data.items.filter(i=>{const s=calcSellThrough(i);return s!==null&&s>=60&&i.status!=='sold'}).length,sold:data.items.filter(i=>i.status==='sold').length};
-  const labels={all:'All inventory',listed:'Listed',unlisted:'Death pile',stale:'90+ days',strong:'60%+ sell-through',sold:'Sold'};
-  document.getElementById('filterChips').innerHTML=Object.keys(labels).map(k=>`<button class="chip ${activeFilter===k?'active':''}" data-filter="${k}">${labels[k]} · ${counts[k]}</button>`).join('');
-  document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{activeFilter=b.dataset.filter;render();});
+  const counts={all:data.items.filter(i=>i.status!=='sold').length,listed:data.items.filter(i=>i.status==='listed').length,unlisted:data.items.filter(i=>i.status==='unlisted').length,age30:data.items.filter(i=>listingAgeMatches(i,30)).length,age60:data.items.filter(i=>listingAgeMatches(i,60)).length,stale:data.items.filter(i=>listingAgeMatches(i,90)).length,strong:data.items.filter(i=>{const s=calcSellThrough(i);return s!==null&&s>=60&&i.status!=='sold'}).length,sold:data.items.filter(i=>i.status==='sold').length};
+  const labels={all:'All inventory',listed:'Listed',unlisted:'Death pile',age30:'Over 30 days',age60:'Over 60 days',stale:'Over 90 days',strong:'60%+ sell-through',sold:'Sold'};
+  document.getElementById('filterChips').innerHTML=Object.keys(labels).map(k=>`<button class="chip ${activeFilter===k?'active':''}" data-filter="${k}" aria-pressed="${activeFilter===k}">${labels[k]} · ${counts[k]}</button>`).join('');
+  document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{activeFilter=b.dataset.filter;inventoryFullView=true;render();});
 }
 function inventoryMarketplaceMatches(i){
  const filter=document.getElementById('inventoryMarketplace')?.value||'all';if(filter==='all')return true;
@@ -643,11 +659,11 @@ function filteredItems(){
   const q=document.getElementById('searchInput')?.value?.toLowerCase()||'';
   let arr=data.items.filter(i=>{
     if(activeFilter!=='sold'&&i.status==='sold')return false;
-    if(activeFilter==='listed'&&i.status!=='listed')return false;if(activeFilter==='unlisted'&&i.status!=='unlisted')return false;if(activeFilter==='sold'&&i.status!=='sold')return false;if(activeFilter==='stale'&&!(i.status==='listed'&&daysBetween(i.listingDate)>90))return false;if(activeFilter==='strong'){const s=calcSellThrough(i);if(!(s!==null&&s>=60&&i.status!=='sold'))return false;}
+    if(activeFilter==='listed'&&i.status!=='listed')return false;if(activeFilter==='unlisted'&&i.status!=='unlisted')return false;if(activeFilter==='sold'&&i.status!=='sold')return false;if(Object.hasOwn(listingAgeThresholds,activeFilter)&&!listingAgeMatches(i,listingAgeThresholds[activeFilter]))return false;if(activeFilter==='strong'){const s=calcSellThrough(i);if(!(s!==null&&s>=60&&i.status!=='sold'))return false;}
     return inventoryMarketplaceMatches(i)&&[i.title,i.sku,i.location,i.category,i.source].join(' ').toLowerCase().includes(q);
   });
   const sort=document.getElementById('sortSelect')?.value||'newest';
-  arr.sort((a,b)=>{if(sort==='oldest')return new Date(a.createdAt)-new Date(b.createdAt);if(sort==='valueHigh')return Number(b.expectedPrice)-Number(a.expectedPrice);if(sort==='roiHigh')return expectedNet(b)-expectedNet(a);if(sort==='stale')return daysBetween(b.listingDate)-daysBetween(a.listingDate);return new Date(b.createdAt)-new Date(a.createdAt)});
+  arr.sort((a,b)=>{if(sort==='oldest')return new Date(a.createdAt)-new Date(b.createdAt);if(sort==='valueHigh')return Number(b.expectedPrice)-Number(a.expectedPrice);if(sort==='roiHigh')return expectedNet(b)-expectedNet(a);if(sort==='stale')return (listingAgeDays(b)??-1)-(listingAgeDays(a)??-1);return new Date(b.createdAt)-new Date(a.createdAt)});
   return arr;
 }
 let inventoryFullView=false;
@@ -672,7 +688,7 @@ function renderInventory(){
   if(!data.items.length){list.innerHTML='';empty.classList.remove('hidden');return;} empty.classList.add('hidden');
   if(!arr.length){list.innerHTML='<div class="empty-state">'+(inventoryFullView?'No items match this filter.':'No listed items yet. Select Inventory to see unsold stock.')+'</div>';return;}
   list.innerHTML='<div class="inventory-columns" aria-hidden="true"><span class="inventory-item-heading">Item name</span><span>Asking price</span><span>eBay</span><span>Etsy</span></div>'+arr.map(i=>{
-    const st=calcSellThrough(i), age=i.listingDate?daysBetween(i.listingDate):daysBetween(i.purchaseDate), projected=expectedNet(i);
+    const st=calcSellThrough(i), age=i.status==='listed'?listingAgeDays(i):(i.listingDate?daysBetween(i.listingDate):daysBetween(i.purchaseDate)), projected=expectedNet(i);
     const savedItem=rawItems.get(i.id);
     const ebayId=String((savedItem && ebayListingId(savedItem)) || '');
     const ebayLinked=/^\d{9,16}$/.test(ebayId);
@@ -682,7 +698,7 @@ function renderInventory(){
     return `<article class="item-card inventory-row" data-id="${i.id}">
       <div class="thumb" data-thumbnail-id="${escapeHtml(i.id)}"></div>
       <div class="item-main"><h3><button type="button" class="inventory-item-name">${escapeHtml(i.title||'Untitled item')}</button></h3>
-        <div class="meta"><span class="badge ${i.status}">${i.status}</span>${savedItem?.purchase_price!=null?`<span class="inventory-cost">Cost ${money(i.cost)}</span>`:''}${i.sku?`<span>SKU ${escapeHtml(i.sku)}</span>`:''}${i.location?`<span>📍 ${escapeHtml(i.location)}</span>`:''}<span class="inventory-age">${age} days</span>${st!==null?`<span class="inventory-age">ST ${st}%</span>`:''}</div>
+        <div class="meta"><span class="badge ${i.status}">${i.status}</span>${savedItem?.purchase_price!=null?`<span class="inventory-cost">Cost ${money(i.cost)}</span>`:''}${i.sku?`<span>SKU ${escapeHtml(i.sku)}</span>`:''}${i.location?`<span>📍 ${escapeHtml(i.location)}</span>`:''}<span class="${i.status==='listed'?'listing-age':'inventory-age'}">${i.status==='listed'?(age===null?'Listing date unknown':age+' days listed'):age+' days'}</span>${st!==null?`<span class="inventory-age">ST ${st}%</span>`:''}</div>
       </div>
       <div class="item-side"><div class="price">${money(i.expectedPrice)}</div><div class="inventory-projected ${projected>=0?'profit':'loss'}">Proj. ${money(projected)} net</div></div>
       <div class="inventory-market inventory-market-ebay" data-marketplace="eBay"><small data-listed="${ebayListed && i.status!=='sold'}" title="Based on the status saved in Reseller">${ebayStatus}</small>${ebayLinked?`<a href="https://www.ebay.com/itm/${ebayId}" target="_blank" rel="noopener noreferrer" data-open-ebay>View on eBay</a>`:''}</div>
@@ -1251,7 +1267,7 @@ function updateInventoryViewLabels(){
  document.getElementById('inventoryTable').classList.toggle('inventory-table-view',inventoryFullView);
  document.getElementById('inventoryViewBtn').textContent='Inventory ('+data.items.filter(i=>i.status!=='sold').length+')';
  document.getElementById('inventoryHomeBtn').classList.toggle('hidden',!inventoryFullView);
- document.getElementById('inventoryViewHint').textContent=inventoryFullView?(activeFilter==='sold'?'Sold items. Open an item to view it or add stock.':'Listed and Unlisted inventory. Sold items are in Sales or the Sold filter.'):'The six most recently listed items. Select Inventory to see all unsold stock.';
+ document.getElementById('inventoryViewHint').textContent=inventoryFullView?(activeFilter==='sold'?'Sold items. Open an item to view it or add stock.':Object.hasOwn(listingAgeThresholds,activeFilter)?'Active listings over '+listingAgeThresholds[activeFilter]+' days old, based on the recorded listing date.':'Listed and Unlisted inventory. Sold items are in Sales or the Sold filter.'):'The six most recently listed items. Select Inventory to see all unsold stock.';
 }
 document.getElementById('inventoryViewBtn').onclick=()=>{inventoryFullView=true;activeFilter='all';document.getElementById('searchInput').value='';render();};
 document.getElementById('inventoryHomeBtn').onclick=()=>{inventoryFullView=false;activeFilter='all';document.getElementById('searchInput').value='';document.getElementById('sortSelect').value='newest';document.getElementById('inventoryMarketplace').value='all';render();};
